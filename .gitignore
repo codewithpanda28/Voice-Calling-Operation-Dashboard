@@ -1,0 +1,35 @@
+# deps / builds
+node_modules/
+.next/
+dist/
+build/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# data / uploads / audio / transcripts / DB
+data/
+uploads/
+recordings/
+transcripts/
+audio/
+snapshots/
+*.db
+*.sqlite
+*.sqlite3
+*.wav
+*.mp3
+*.ogg
+*.m4a
+
+# client data (never commit)
+client_data/
+Client_Script/
