@@ -28,7 +28,7 @@ cp .env.example .env      # fill keys locally — NEVER commit .env
 - **Commit + push to `main` regularly** — har working feature / milestone ke baad.
   "Abhi jitna bhi code ban chuka hai" pehle push karo, phir agla kaam shuru karo.
 - Secrets (API keys, DB URLs, passcode, bot tokens) sirf `.env` me — repo me nahi.
-- **Client data, scripts, audio, transcripts commit mat karo** (`.gitignore` dekhо).
+- **Client data, scripts, audio, transcripts commit mat karo** (`.gitignore` dekho).
 - Phase 1 pehle, phir Phase 2 — Phase 1 ke features break nahi hone chahiye.
 - Har change pe checks chalao (line count ≤ 595, variables, banned words, prephraser
   verbatim, JSON valid) aur snapshot banao.
