@@ -8,6 +8,7 @@ const { URL } = require('url');
 
 const templatesLib = require('./lib/templates');
 const savedLib = require('./lib/saved');
+const voiceCallingLib = require('./lib/voice-calling');
 const { buildZip } = require('./lib/zip');
 
 function loadLocalEnv() {
@@ -384,6 +385,35 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, { ok: true, deleted: result.slug });
     } catch (err) {
       return sendTemplateMutationError(res, err);
+    }
+  }
+
+  /* ---- Voice Calling integration: insert generated script into call_scripts ---- */
+  if (req.method === 'POST' && pathname === '/api/voice-calling/add') {
+    let body;
+    try {
+      body = await readJsonBody(req, 2 * 1024 * 1024);
+    } catch (err) {
+      return sendError(res, err.statusCode || 400, err.message || 'Invalid request');
+    }
+    try {
+      const added = await voiceCallingLib.addGeneratedScriptToVoiceCalling(body);
+      return sendJson(res, 200, {
+        ok: true,
+        id: added.id,
+        name: added.name,
+        appUrl: String(process.env.CALLING_APP_URL || '').trim(),
+      });
+    } catch (err) {
+      if (err && err.code === 'VALIDATION') {
+        return sendError(res, 400, err.message || 'Invalid script data');
+      }
+      console.error('[voice-calling add error]', voiceCallingLib.sanitizeError(err));
+      return sendError(
+        res,
+        503,
+        'Voice Calling DB connect nahi hua — CALLING_DATABASE_URL check karo'
+      );
     }
   }
 

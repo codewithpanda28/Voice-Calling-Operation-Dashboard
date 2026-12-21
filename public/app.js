@@ -37,6 +37,8 @@ const REQUIRED_TEMPLATE_FILES = [
 ];
 const MAX_TEMPLATE_FILE_BYTES = 500 * 1024;
 const MAX_DESCRIPTION_BYTES = 20 * 1024;
+const VOICE_CALLING_TOOLTIP =
+  'Is script ko aapke Voice Calling dashboard me naye script ke roop me add kar dega — script, intro, knowledge base aur analysis prompt sab set ho jayenge. Baad me wah edit/test kar sakte ho.';
 
 const $ = (id) => document.getElementById(id);
 
@@ -276,6 +278,47 @@ function formatSavedDate(iso) {
     });
   } catch {
     return d.toLocaleString();
+  }
+}
+
+function buildVoiceCallingPayload(result, template) {
+  const source = template || result;
+  const files = {};
+  for (const file of source.files || []) {
+    if (file && file.name) files[file.name] = file.content;
+  }
+  return {
+    templateId: source.templateId || result.templateId || '',
+    templateName: source.templateName || source.name || result.templateName || '',
+    displayName: source.displayName || result.displayName || '',
+    description: source.description || result.description || '',
+    schoolName: result.schoolName || '',
+    files,
+  };
+}
+
+async function addGeneratedToVoiceCalling(payload, btn) {
+  if (!btn || btn.disabled) return;
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ Add ho raha hai…';
+  try {
+    const data = await apiJson('/api/voice-calling/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    btn.textContent = `✅ Added (ID ${data.id})`;
+    btn.classList.add('voice-added');
+    showToast(`✅ Voice Calling me add ho gaya (script ID ${data.id})`);
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = originalText;
+    const message =
+      (err.data && err.data.error) ||
+      err.message ||
+      'Voice Calling DB connect nahi hua — CALLING_DATABASE_URL check karo';
+    showToast(message);
   }
 }
 
@@ -1035,6 +1078,9 @@ function renderSingleResultArea() {
           </p>
         </div>
         <div class="result-actions">
+          <button type="button" class="btn btn-sm btn-voice has-tooltip" id="singleVoiceAddBtn" title="${esc(
+            VOICE_CALLING_TOOLTIP
+          )}" data-tooltip="${esc(VOICE_CALLING_TOOLTIP)}">➕ Voice Calling me add karo</button>
           <button type="button" class="btn btn-sm" id="singleDownloadBtn">⬇️ Download ${esc(file.name)}</button>
           <button type="button" class="btn btn-primary" id="singleZipBtn">⬇️ Download ZIP</button>
         </div>
@@ -1065,6 +1111,12 @@ function renderSingleResultArea() {
       renderSingleResultArea();
     });
   });
+  const singleVoiceBtn = $('singleVoiceAddBtn');
+  if (singleVoiceBtn) {
+    singleVoiceBtn.addEventListener('click', () =>
+      addGeneratedToVoiceCalling(buildVoiceCallingPayload(result), singleVoiceBtn)
+    );
+  }
   $('singleDownloadBtn').addEventListener('click', () => downloadTextFile(file.name, file.content));
   $('singleZipBtn').addEventListener('click', () => downloadZip('single'));
 }
@@ -1119,6 +1171,9 @@ function renderAllResult() {
               <span class="pill">${tpl.files.length} files</span>
             </button>
             <div class="tpl-card-actions">
+              <button type="button" class="btn btn-sm btn-voice has-tooltip" data-voice-add-card="${idx}" title="${esc(
+                VOICE_CALLING_TOOLTIP
+              )}" data-tooltip="${esc(VOICE_CALLING_TOOLTIP)}">➕ Voice Calling me add karo</button>
               <button type="button" class="btn btn-sm" data-download-active="${idx}" title="${esc(file.name)} download karo">⬇️ Download .md</button>
               <button type="button" class="btn btn-sm btn-primary" data-zip-card="${idx}">⬇️ Download ZIP</button>
             </div>
@@ -1216,6 +1271,14 @@ function renderAllResult() {
     btn.addEventListener('click', () => {
       const tpl = result.templates[Number(btn.dataset.zipCard)];
       if (tpl) downloadTemplateZip(tpl, btn);
+    });
+  });
+
+  // Add to Voice Calling per template card
+  container.querySelectorAll('[data-voice-add-card]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = result.templates[Number(btn.dataset.voiceAddCard)];
+      if (tpl) addGeneratedToVoiceCalling(buildVoiceCallingPayload(result, tpl), btn);
     });
   });
 
