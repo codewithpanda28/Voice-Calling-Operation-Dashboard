@@ -10,8 +10,8 @@ const state = {
   singleActiveFile: 0,
   allResult: null,
   allValuesUsed: null,
-  allActiveTemplate: 0,
-  allActiveFile: 0,
+  allFileIndex: {},
+  allExpanded: new Set(),
   homeMode: 'gallery',
   allFieldsRendered: false,
 };
@@ -165,27 +165,12 @@ function renderGallery() {
   }
 
   grid.innerHTML = state.templates
-    .map((tpl) => {
-      const files = (tpl.files || [])
-        .map((file) => `<span class="file-chip">${esc(file)}</span>`)
-        .join('');
-      return `
+    .map(
+      (tpl) => `
         <button type="button" class="template-card" data-template-id="${esc(tpl.id)}">
-          <div class="card-top">
-            <h3 class="card-title">${esc(tpl.displayName)}</h3>
-            <span class="pill pill-blue">${tpl.requiredCount} required</span>
-          </div>
-          <p class="card-desc">${esc(tpl.description || 'School script template')}</p>
-          <div class="card-meta">
-            <span class="pill">${tpl.files.length} files</span>
-            ${tpl.fieldCount > tpl.requiredCount ? `<span class="pill">${tpl.fieldCount - tpl.requiredCount} optional</span>` : ''}
-          </div>
-          <div class="file-list">${files}</div>
-          <div class="card-cta">
-            <span>Form kholo</span><span>→</span>
-          </div>
-        </button>`;
-    })
+          <h3 class="card-title">${esc(tpl.displayName)}</h3>
+        </button>`
+    )
     .join('');
 
   grid.querySelectorAll('.template-card').forEach((card) => {
@@ -345,6 +330,27 @@ function fileTabsHtml(files, activeIndex) {
     .join('');
 }
 
+function isIntroFile(file) {
+  return /^intro(?:_test)?\.md$/.test(file.name);
+}
+
+function introBoxesHtml(file, cardIndex) {
+  const messages = file.introMessages || {};
+  const cardAttr = cardIndex === undefined ? '' : `data-card-index="${cardIndex}"`;
+  const box = (title, key, message) => `
+    <div class="intro-box">
+      <div class="intro-box-head">
+        <h4 class="intro-box-title">${esc(title)}</h4>
+        <button type="button" class="btn btn-sm" data-copy-intro="${esc(key)}" ${cardAttr}>📋 Copy karo</button>
+      </div>
+      <div class="intro-message" data-intro-message="${esc(key)}">${esc(message || '—')}</div>
+    </div>`;
+  return `<div class="intro-view">
+    ${box('Intro Message', 'initialGreeting', messages.initialGreeting)}
+    ${box('First Turn Message', 'firstTurn', messages.firstTurn)}
+  </div>`;
+}
+
 function activeFileForSingle() {
   const files = state.singleResult.files;
   if (state.singleActiveFile >= files.length) state.singleActiveFile = 0;
@@ -360,6 +366,17 @@ function renderSingleResultArea() {
     return;
   }
   const file = activeFileForSingle();
+  const intro = isIntroFile(file);
+  const previewHtml = intro
+    ? introBoxesHtml(file)
+    : `<div class="preview-toolbar">
+        <span class="preview-filename">${esc(file.name)} · ${file.lines} lines</span>
+        <div class="preview-actions">
+          <button type="button" class="btn btn-sm" id="singleCopyBtn">📋 Copy karo</button>
+        </div>
+      </div>
+      <pre class="preview-box" id="singlePreview"></pre>`;
+
   container.classList.remove('hidden');
   container.innerHTML = `
     <div class="result-panel">
@@ -371,6 +388,7 @@ function renderSingleResultArea() {
           </p>
         </div>
         <div class="result-actions">
+          <button type="button" class="btn btn-sm" id="singleDownloadBtn">⬇️ Download ${esc(file.name)}</button>
           <button type="button" class="btn btn-primary" id="singleZipBtn">⬇️ Download ZIP</button>
         </div>
       </div>
@@ -378,16 +396,20 @@ function renderSingleResultArea() {
       <div class="tabs-scroll" role="tablist">
         ${fileTabsHtml(result.files, state.singleActiveFile)}
       </div>
-      <div class="preview-toolbar">
-        <span class="preview-filename">${esc(file.name)} · ${file.lines} lines</span>
-        <div class="preview-actions">
-          <button type="button" class="btn btn-sm" id="singleCopyBtn">📋 Copy karo</button>
-          <button type="button" class="btn btn-sm" id="singleDownloadBtn">⬇️ Download .md</button>
-        </div>
-      </div>
-      <pre class="preview-box" id="singlePreview"></pre>
+      ${previewHtml}
     </div>`;
-  $('singlePreview').textContent = file.content;
+
+  if (!intro) {
+    $('singlePreview').textContent = file.content;
+    $('singleCopyBtn').addEventListener('click', () => copyText(file.content));
+  } else {
+    container.querySelectorAll('[data-copy-intro]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.copyIntro;
+        copyText((file.introMessages && file.introMessages[key]) || '');
+      });
+    });
+  }
 
   container.querySelectorAll('[data-file-index]').forEach((tab) => {
     tab.addEventListener('click', () => {
@@ -395,21 +417,13 @@ function renderSingleResultArea() {
       renderSingleResultArea();
     });
   });
-  $('singleCopyBtn').addEventListener('click', () => copyText(file.content));
   $('singleDownloadBtn').addEventListener('click', () => downloadTextFile(file.name, file.content));
   $('singleZipBtn').addEventListener('click', () => downloadZip('single'));
 }
 
-function activeAllTemplate() {
-  const templates = state.allResult.templates;
-  if (state.allActiveTemplate >= templates.length) state.allActiveTemplate = 0;
-  return templates[state.allActiveTemplate];
-}
-
-function activeAllFile() {
-  const tpl = activeAllTemplate();
-  if (state.allActiveFile >= tpl.files.length) state.allActiveFile = 0;
-  return tpl.files[state.allActiveFile];
+function getActiveAllFile(tpl) {
+  const idx = state.allFileIndex[tpl.templateId] || 0;
+  return tpl.files[idx] || tpl.files[0];
 }
 
 function renderAllResult() {
@@ -420,8 +434,52 @@ function renderAllResult() {
     container.innerHTML = '';
     return;
   }
-  const tpl = activeAllTemplate();
-  const file = activeAllFile();
+
+  const cardsHtml = result.templates
+    .map((tpl, idx) => {
+      const expanded = state.allExpanded.has(tpl.templateId);
+      const file = getActiveAllFile(tpl);
+      const activeIdx = tpl.files.indexOf(file);
+      const intro = isIntroFile(file);
+
+      const bodyHtml = expanded
+        ? `<div class="tpl-card-body">
+            ${tpl.warnings && tpl.warnings.length ? warningsHtml(tpl.warnings) : ''}
+            <div class="tabs-scroll" role="tablist">
+              ${fileTabsHtml(tpl.files, activeIdx)}
+            </div>
+            ${
+              intro
+                ? introBoxesHtml(file, idx)
+                : `<div class="preview-toolbar">
+                    <span class="preview-filename">${esc(tpl.templateName)}/${esc(file.name)} · ${file.lines} lines</span>
+                    <div class="preview-actions">
+                      <button type="button" class="btn btn-sm" data-copy-normal="${idx}">📋 Copy karo</button>
+                    </div>
+                  </div>
+                  <pre class="preview-box" data-preview="${idx}"></pre>`
+            }
+          </div>`
+        : '';
+
+      return `
+        <div class="tpl-result-card ${expanded ? 'open' : ''}" data-card="${idx}">
+          <div class="tpl-card-head">
+            <button type="button" class="tpl-card-toggle" data-toggle-card="${idx}" aria-expanded="${expanded ? 'true' : 'false'}">
+              <span class="chevron" aria-hidden="true">${expanded ? '▾' : '▸'}</span>
+              <span class="tpl-card-title">${esc(tpl.displayName)}</span>
+              <span class="pill">${tpl.files.length} files</span>
+            </button>
+            <div class="tpl-card-actions">
+              <button type="button" class="btn btn-sm" data-download-active="${idx}" title="${esc(file.name)} download karo">⬇️ Download .md</button>
+              <button type="button" class="btn btn-sm btn-primary" data-zip-card="${idx}">⬇️ Download ZIP</button>
+            </div>
+          </div>
+          ${bodyHtml}
+        </div>`;
+    })
+    .join('');
+
   container.classList.remove('hidden');
   container.innerHTML = `
     <div class="result-panel">
@@ -438,44 +496,78 @@ function renderAllResult() {
         </div>
       </div>
       ${warningsHtml(result.warnings)}
-      <div class="template-chips">
-        ${result.templates
-          .map(
-            (t, idx) => `<button type="button" class="chip-btn ${idx === state.allActiveTemplate ? 'active' : ''}" data-tpl-index="${idx}">
-              ${esc(t.displayName)} <span style="opacity:.7">(${t.files.length})</span>
-            </button>`
-          )
-          .join('')}
-      </div>
-      <div class="tabs-scroll" role="tablist">
-        ${fileTabsHtml(tpl.files, state.allActiveFile)}
-      </div>
-      <div class="preview-toolbar">
-        <span class="preview-filename">${esc(tpl.templateName)}/${esc(file.name)} · ${file.lines} lines</span>
-        <div class="preview-actions">
-          <button type="button" class="btn btn-sm" id="allCopyBtn">📋 Copy karo</button>
-          <button type="button" class="btn btn-sm" id="allDownloadBtn">⬇️ Download .md</button>
-        </div>
-      </div>
-      <pre class="preview-box" id="allPreview"></pre>
+      <div class="all-cards">${cardsHtml}</div>
     </div>`;
-  $('allPreview').textContent = file.content;
 
-  container.querySelectorAll('[data-tpl-index]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      state.allActiveTemplate = Number(chip.dataset.tplIndex);
-      state.allActiveFile = 0;
+  // Populate normal previews
+  container.querySelectorAll('pre[data-preview]').forEach((pre) => {
+    const idx = Number(pre.dataset.preview);
+    const tpl = result.templates[idx];
+    if (tpl) pre.textContent = getActiveAllFile(tpl).content;
+  });
+
+  // Toggle card expand/collapse
+  container.querySelectorAll('[data-toggle-card]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.toggleCard);
+      const tpl = result.templates[idx];
+      if (!tpl) return;
+      if (state.allExpanded.has(tpl.templateId)) state.allExpanded.delete(tpl.templateId);
+      else state.allExpanded.add(tpl.templateId);
       renderAllResult();
     });
   });
-  container.querySelectorAll('[data-file-index]').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      state.allActiveFile = Number(tab.dataset.fileIndex);
-      renderAllResult();
+
+  // File tabs per card
+  container.querySelectorAll('[data-card]').forEach((cardEl) => {
+    const idx = Number(cardEl.dataset.card);
+    const tpl = result.templates[idx];
+    if (!tpl) return;
+    cardEl.querySelectorAll('[data-file-index]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.allFileIndex[tpl.templateId] = Number(tab.dataset.fileIndex);
+        renderAllResult();
+      });
     });
   });
-  $('allCopyBtn').addEventListener('click', () => copyText(file.content));
-  $('allDownloadBtn').addEventListener('click', () => downloadTextFile(file.name, file.content));
+
+  // Copy buttons (normal files)
+  container.querySelectorAll('[data-copy-normal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = result.templates[Number(btn.dataset.copyNormal)];
+      if (tpl) copyText(getActiveAllFile(tpl).content);
+    });
+  });
+
+  // Copy buttons (intro boxes)
+  container.querySelectorAll('[data-copy-intro]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = result.templates[Number(btn.dataset.cardIndex)];
+      if (!tpl) return;
+      const file = getActiveAllFile(tpl);
+      const key = btn.dataset.copyIntro;
+      copyText((file.introMessages && file.introMessages[key]) || '');
+    });
+  });
+
+  // Download active file per card
+  container.querySelectorAll('[data-download-active]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = result.templates[Number(btn.dataset.downloadActive)];
+      if (!tpl) return;
+      const file = getActiveAllFile(tpl);
+      downloadTextFile(file.name, file.content);
+    });
+  });
+
+  // Download ZIP per card
+  container.querySelectorAll('[data-zip-card]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = result.templates[Number(btn.dataset.zipCard)];
+      if (tpl) downloadTemplateZip(tpl, btn);
+    });
+  });
+
   $('allZipBtn').addEventListener('click', () => downloadZip('all'));
 }
 
@@ -550,8 +642,11 @@ async function handleAllGenerate(event) {
     });
     state.allResult = result;
     state.allValuesUsed = values;
-    state.allActiveTemplate = 0;
-    state.allActiveFile = 0;
+    state.allFileIndex = {};
+    result.templates.forEach((tpl) => {
+      state.allFileIndex[tpl.templateId] = 0;
+    });
+    state.allExpanded = new Set(result.templates.length ? [result.templates[0].templateId] : []);
     renderAllResult();
     $('allResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
     showToast('Sabhi scripts ready ho gayi ✅');
@@ -644,6 +739,42 @@ async function downloadZip(mode) {
     const filename = filenameFromDisposition(res.headers.get('Content-Disposition'), fallback);
     triggerDownload(blob, filename);
     showToast('ZIP download ho gaya ✅');
+  } catch (err) {
+    showGlobalError(`ZIP download nahi hua: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+}
+
+async function downloadTemplateZip(tpl, btn) {
+  const result = state.allResult;
+  const values = state.allValuesUsed;
+  if (!result || !values || !tpl) return;
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ ZIP…';
+  try {
+    const res = await fetch('/api/zip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateId: tpl.templateId, values, nested: true }),
+    });
+    if (!res.ok) {
+      let message = `ZIP fail (${res.status})`;
+      try {
+        const data = await res.json();
+        if (data && data.error) message = data.error;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(message);
+    }
+    const blob = await res.blob();
+    const fallback = `${result.folderName}-${tpl.templateId}.zip`;
+    const filename = filenameFromDisposition(res.headers.get('Content-Disposition'), fallback);
+    triggerDownload(blob, filename);
+    showToast(`${tpl.displayName} ZIP download ho gaya ✅`);
   } catch (err) {
     showGlobalError(`ZIP download nahi hua: ${err.message}`);
   } finally {

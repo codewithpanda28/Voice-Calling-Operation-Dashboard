@@ -205,7 +205,12 @@ async function handleApi(req, res, url) {
       }
       const result = templatesLib.generateSingle(templateId, values);
       if (pathname === '/api/zip') {
-        const entries = templatesLib.collectZipEntries(result, 'single');
+        const entries = body.nested
+          ? result.files.map((file) => ({
+              name: `${result.folderName}/${result.templateName}/${file.name}`,
+              content: file.content,
+            }))
+          : templatesLib.collectZipEntries(result, 'single');
         const zip = buildZip(entries);
         const filename = `${result.folderName}-${result.templateName}.zip`;
         res.writeHead(200, {
