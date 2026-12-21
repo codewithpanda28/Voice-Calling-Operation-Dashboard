@@ -103,14 +103,19 @@ gallery cards par **Edit** / **Delete** aur **+ Naya Template** controls dikhte 
 - APIs: `GET /api/saved-scripts`, `GET /api/saved-scripts/:id`,
   `GET /api/saved-scripts/:id/zip`, `DELETE /api/saved-scripts/:id`.
 
-### Voice Calling me add karo
+### Add to Voice Calling (API key flow)
 
-Generated script result (single template aur All Scripts ke har template card) par **➕ Voice Calling me add karo**
-button hai — hover par tooltip explanation dikhta hai. Click karne par server generated
-`script.md` / `intro.md` / `knowledge_base.md` / `analysis.md` ko Voice Calling app ke
-`call_scripts` table me ek naye (inactive) script ke roop me insert karta hai.
+Generated script result (single template aur All Scripts ke har template card) par **Add to Voice Calling**
+button hai — hover par tooltip explanation dikhta hai. Click karne par **API Key** modal khulta hai
+(`sca_...`); key ThinkAIQ dashboard → API & Docs se banti hai.
 
-- Env: `CALLING_DATABASE_URL` (Postgres connection), optional `CALLING_USER_ID`, `CALLING_SHOP`,
-  `CALLING_APP_URL` — `.env.example` dekho; credentials `.env` me local rakho, commit mat karo.
-- `CALLING_USER_ID` / `CALLING_SHOP` blank ho to latest `call_scripts` row se default liya jaata hai.
-- DB reachable na ho to UI toast se error dikhata hai, baaki page normal chalta rehta hai.
+- Backend key verify karta hai (`GET /balance`), ThinkAIQ V1 API se script banata hai
+  (`POST /scripts`), intro `PUT /scripts/:id` se set karta hai, aur baki fields
+  (`firstTurnMessage`, `customAnalysisPrompt`, `useCustomAnalysis`, `knowledgeBook`,
+  `frontendDisplayScript`) `CALLING_DATABASE_URL` wali DB me update karta hai.
+- Env: `VOICE_CALLING_API_BASE` (default `https://api.aicalling.shop/api/v1`),
+  `CALLING_DATABASE_URL`, optional `CALLING_APP_URL`, `CALLING_USER_ID`, `CALLING_SHOP` —
+  `.env.example` dekho; credentials `.env` me local rakho, commit mat karo.
+- API key galat ho to modal me "API key galat hai"; API unreachable ho to
+  "Voice Calling API se connect nahi hua"; DB update fail ho to script API se ban jaata hai
+  aur response me warning aati hai.

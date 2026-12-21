@@ -222,6 +222,30 @@
     </div>
   </div>
 
+  <!-- Voice Calling API key modal -->
+  <div id="voiceKeyModal" class="modal-backdrop hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="voiceKeyTitle">
+      <div class="modal-head">
+        <div>
+          <h3 id="voiceKeyTitle">Add to Voice Calling</h3>
+          <p id="voiceKeySubtitle" class="muted small"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="voiceKeyCloseBtn" aria-label="Band karo">✕</button>
+      </div>
+      <form id="voiceKeyForm" autocomplete="off" novalidate>
+        <label class="voice-key-label" for="voiceApiKeyInput">API Key</label>
+        <input id="voiceApiKeyInput" class="modal-input" type="password" placeholder="sca_..." autocomplete="off" spellcheck="false" />
+        <p class="muted small voice-key-help">ThinkAIQ dashboard → API &amp; Docs → Create API key se key lo. Key se script aapke Voice Calling account me add hogi.</p>
+        <div id="voiceKeyError" class="alert alert-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="voiceKeyCancelBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="voiceKeySubmitBtn">Add Script</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="/app.js"></script>
+
 </body>
 </html>

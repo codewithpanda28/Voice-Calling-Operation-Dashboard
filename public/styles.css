@@ -1318,3 +1318,21 @@ body.dark .btn-voice { color: #0b1120; }
   transform: translateY(0);
   transition-delay: 0.15s;
 }
+
+.voice-key-label {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+#voiceApiKeyInput {
+  letter-spacing: normal;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+}
+
+.voice-key-help {
+  margin: 8px 0 0;
+  line-height: 1.45;
+}

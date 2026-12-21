@@ -19,6 +19,8 @@ const state = {
   deleteSlug: null,
   deleteKind: 'template',
   deleteSavedId: null,
+  voicePending: null,
+  voiceSubmitting: false,
   allVariables: [],
   savedScripts: [],
   savedQuery: '',
@@ -38,7 +40,8 @@ const REQUIRED_TEMPLATE_FILES = [
 const MAX_TEMPLATE_FILE_BYTES = 500 * 1024;
 const MAX_DESCRIPTION_BYTES = 20 * 1024;
 const VOICE_CALLING_TOOLTIP =
-  'Is script ko aapke Voice Calling dashboard me naye script ke roop me add kar dega — script, intro, knowledge base aur analysis prompt sab set ho jayenge. Baad me wah edit/test kar sakte ho.';
+  'Is script ko aapke Voice Calling dashboard me naye script ke roop me add kar dega — script, intro, first turn, knowledge base aur analysis prompt sab set ho jayenge. API key maangega.';
+const VOICE_API_KEY_STORAGE = 'voice_calling_api_key';
 
 const $ = (id) => document.getElementById(id);
 
@@ -297,28 +300,122 @@ function buildVoiceCallingPayload(result, template) {
   };
 }
 
-async function addGeneratedToVoiceCalling(payload, btn) {
-  if (!btn || btn.disabled) return;
-  const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '⏳ Add ho raha hai…';
+function clearVoiceKeyError() {
+  const el = $('voiceKeyError');
+  if (!el) return;
+  el.textContent = '';
+  el.classList.add('hidden');
+}
+
+function openVoiceKeyModal(payload, btn) {
+  if (!btn) return;
+  state.voicePending = { payload, btn, originalText: btn.textContent };
+  state.voiceSubmitting = false;
+  clearVoiceKeyError();
+  const input = $('voiceApiKeyInput');
+  let savedKey = '';
+  try {
+    savedKey = window.localStorage.getItem(VOICE_API_KEY_STORAGE) || '';
+  } catch {
+    savedKey = '';
+  }
+  input.value = savedKey;
+  const label = [payload.schoolName, payload.displayName || payload.templateName || 'Script']
+    .filter(Boolean)
+    .join(' — ');
+  $('voiceKeySubtitle').textContent = label;
+  const submitBtn = $('voiceKeySubmitBtn');
+  submitBtn.disabled = false;
+  submitBtn.textContent = 'Add Script';
+  $('voiceKeyCancelBtn').disabled = false;
+  $('voiceKeyCloseBtn').disabled = false;
+  openModal('voiceKeyModal');
+  setTimeout(() => {
+    input.focus();
+    if (savedKey) input.select();
+  }, 30);
+}
+
+function closeVoiceKeyModal() {
+  if (state.voiceSubmitting) return;
+  closeModal('voiceKeyModal');
+  state.voicePending = null;
+  clearVoiceKeyError();
+}
+
+async function handleVoiceKeySubmit(event) {
+  event.preventDefault();
+  if (state.voiceSubmitting) return;
+  const pending = state.voicePending;
+  if (!pending) return;
+  const input = $('voiceApiKeyInput');
+  const apiKey = input.value.trim();
+  clearVoiceKeyError();
+  if (!apiKey) {
+    const errEl = $('voiceKeyError');
+    errEl.textContent = 'API key daalo';
+    errEl.classList.remove('hidden');
+    input.focus();
+    return;
+  }
+
+  state.voiceSubmitting = true;
+  const submitBtn = $('voiceKeySubmitBtn');
+  const originalSubmitText = submitBtn.textContent;
+  submitBtn.disabled = true;
+  submitBtn.textContent = '⏳ Add ho raha hai…';
+  $('voiceKeyCancelBtn').disabled = true;
+  $('voiceKeyCloseBtn').disabled = true;
+
+  const pendingBtn = pending.btn;
+  const pendingOriginal = pending.originalText;
+  if (pendingBtn) {
+    pendingBtn.disabled = true;
+    pendingBtn.textContent = '⏳ Add ho raha hai…';
+  }
+
   try {
     const data = await apiJson('/api/voice-calling/add', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ apiKey, ...pending.payload }),
     });
-    btn.textContent = `✅ Added (ID ${data.id})`;
-    btn.classList.add('voice-added');
+    try {
+      window.localStorage.setItem(VOICE_API_KEY_STORAGE, apiKey);
+    } catch {
+      /* ignore localStorage failure */
+    }
+    if (pendingBtn) {
+      pendingBtn.textContent = `✅ Added (ID ${data.id})`;
+      pendingBtn.classList.add('voice-added');
+      pendingBtn.disabled = true;
+    }
+    state.voiceSubmitting = false;
+    closeModal('voiceKeyModal');
+    state.voicePending = null;
+    clearVoiceKeyError();
     showToast(`✅ Voice Calling me add ho gaya (script ID ${data.id})`);
+    if (data.warning) {
+      setTimeout(() => showToast(`⚠️ ${data.warning}`), 2400);
+    }
   } catch (err) {
-    btn.disabled = false;
-    btn.textContent = originalText;
-    const message =
+    if (pendingBtn) {
+      pendingBtn.disabled = false;
+      pendingBtn.textContent = pendingOriginal;
+    }
+    const errEl = $('voiceKeyError');
+    errEl.textContent =
       (err.data && err.data.error) ||
       err.message ||
-      'Voice Calling DB connect nahi hua — CALLING_DATABASE_URL check karo';
-    showToast(message);
+      'Voice Calling API se connect nahi hua';
+    errEl.classList.remove('hidden');
+    input.focus();
+  } finally {
+    state.voiceSubmitting = false;
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalSubmitText;
+    $('voiceKeyCancelBtn').disabled = false;
+    $('voiceKeyCloseBtn').disabled = false;
   }
 }
 
@@ -1080,7 +1177,7 @@ function renderSingleResultArea() {
         <div class="result-actions">
           <button type="button" class="btn btn-sm btn-voice has-tooltip" id="singleVoiceAddBtn" title="${esc(
             VOICE_CALLING_TOOLTIP
-          )}" data-tooltip="${esc(VOICE_CALLING_TOOLTIP)}">➕ Voice Calling me add karo</button>
+          )}" data-tooltip="${esc(VOICE_CALLING_TOOLTIP)}">Add to Voice Calling</button>
           <button type="button" class="btn btn-sm" id="singleDownloadBtn">⬇️ Download ${esc(file.name)}</button>
           <button type="button" class="btn btn-primary" id="singleZipBtn">⬇️ Download ZIP</button>
         </div>
@@ -1114,7 +1211,7 @@ function renderSingleResultArea() {
   const singleVoiceBtn = $('singleVoiceAddBtn');
   if (singleVoiceBtn) {
     singleVoiceBtn.addEventListener('click', () =>
-      addGeneratedToVoiceCalling(buildVoiceCallingPayload(result), singleVoiceBtn)
+      openVoiceKeyModal(buildVoiceCallingPayload(result), singleVoiceBtn)
     );
   }
   $('singleDownloadBtn').addEventListener('click', () => downloadTextFile(file.name, file.content));
@@ -1173,7 +1270,7 @@ function renderAllResult() {
             <div class="tpl-card-actions">
               <button type="button" class="btn btn-sm btn-voice has-tooltip" data-voice-add-card="${idx}" title="${esc(
                 VOICE_CALLING_TOOLTIP
-              )}" data-tooltip="${esc(VOICE_CALLING_TOOLTIP)}">➕ Voice Calling me add karo</button>
+              )}" data-tooltip="${esc(VOICE_CALLING_TOOLTIP)}">Add to Voice Calling</button>
               <button type="button" class="btn btn-sm" data-download-active="${idx}" title="${esc(file.name)} download karo">⬇️ Download .md</button>
               <button type="button" class="btn btn-sm btn-primary" data-zip-card="${idx}">⬇️ Download ZIP</button>
             </div>
@@ -1278,7 +1375,7 @@ function renderAllResult() {
   container.querySelectorAll('[data-voice-add-card]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tpl = result.templates[Number(btn.dataset.voiceAddCard)];
-      if (tpl) addGeneratedToVoiceCalling(buildVoiceCallingPayload(result, tpl), btn);
+      if (tpl) openVoiceKeyModal(buildVoiceCallingPayload(result, tpl), btn);
     });
   });
 
@@ -1933,6 +2030,9 @@ function init() {
   $('deleteCancelBtn').addEventListener('click', closeDeleteModal);
   $('deleteCloseBtn').addEventListener('click', closeDeleteModal);
   $('deleteConfirmBtn').addEventListener('click', handleDeleteConfirm);
+  $('voiceKeyForm').addEventListener('submit', handleVoiceKeySubmit);
+  $('voiceKeyCancelBtn').addEventListener('click', closeVoiceKeyModal);
+  $('voiceKeyCloseBtn').addEventListener('click', closeVoiceKeyModal);
 
   document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
     backdrop.addEventListener('mousedown', (event) => {
@@ -1940,11 +2040,13 @@ function init() {
       if (backdrop.id === 'passcodeModal') closePasscodeModal();
       else if (backdrop.id === 'editorModal') closeEditorModal();
       else if (backdrop.id === 'deleteModal') closeDeleteModal();
+      else if (backdrop.id === 'voiceKeyModal') closeVoiceKeyModal();
     });
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (!$('deleteModal').classList.contains('hidden')) closeDeleteModal();
+    else if (!$('voiceKeyModal').classList.contains('hidden')) closeVoiceKeyModal();
     else if (!$('passcodeModal').classList.contains('hidden')) closePasscodeModal();
     else if (!$('editorModal').classList.contains('hidden')) closeEditorModal();
   });

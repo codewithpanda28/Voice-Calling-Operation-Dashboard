@@ -388,7 +388,7 @@ async function handleApi(req, res, url) {
     }
   }
 
-  /* ---- Voice Calling integration: insert generated script into call_scripts ---- */
+  /* ---- Voice Calling integration: API key -> ThinkAIQ V1 API -> DB remaining fields ---- */
   if (req.method === 'POST' && pathname === '/api/voice-calling/add') {
     let body;
     try {
@@ -398,22 +398,26 @@ async function handleApi(req, res, url) {
     }
     try {
       const added = await voiceCallingLib.addGeneratedScriptToVoiceCalling(body);
+      if (added.dbError) {
+        console.error('[voice-calling db warning]', added.dbError);
+      }
       return sendJson(res, 200, {
         ok: true,
         id: added.id,
         name: added.name,
+        shopDomain: added.shopDomain,
+        ...(added.warning ? { warning: added.warning } : {}),
         appUrl: String(process.env.CALLING_APP_URL || '').trim(),
       });
     } catch (err) {
       if (err && err.code === 'VALIDATION') {
         return sendError(res, 400, err.message || 'Invalid script data');
       }
+      if (err && err.code === 'INVALID_API_KEY') {
+        return sendError(res, 401, 'API key galat hai');
+      }
       console.error('[voice-calling add error]', voiceCallingLib.sanitizeError(err));
-      return sendError(
-        res,
-        503,
-        'Voice Calling DB connect nahi hua — CALLING_DATABASE_URL check karo'
-      );
+      return sendError(res, 502, 'Voice Calling API se connect nahi hua');
     }
   }
 
