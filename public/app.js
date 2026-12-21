@@ -169,6 +169,7 @@ function renderGallery() {
       (tpl) => `
         <button type="button" class="template-card" data-template-id="${esc(tpl.id)}">
           <h3 class="card-title">${esc(tpl.displayName)}</h3>
+          ${tpl.description ? `<p class="card-desc">${esc(tpl.description)}</p>` : ''}
         </button>`
     )
     .join('');
