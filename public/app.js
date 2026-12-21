@@ -21,6 +21,7 @@ const state = {
   deleteSavedId: null,
   voicePending: null,
   voiceSubmitting: false,
+  voiceAddedByTemplate: {},
   allRequestFields: [],
   allConfirmItems: [],
   choiceContext: null,
@@ -45,6 +46,8 @@ const MAX_TEMPLATE_FILE_BYTES = 500 * 1024;
 const MAX_DESCRIPTION_BYTES = 20 * 1024;
 const VOICE_CALLING_TOOLTIP =
   'Is script ko aapke Voice Calling dashboard me naye script ke roop me add kar dega — script, intro, first turn, knowledge base aur analysis prompt sab set ho jayenge. API key maangega.';
+const VOICE_CALLING_ALL_TOOLTIP =
+  'Sabhi templates ke scripts ek saath Voice Calling me add ho jayenge — ek hi API key se.';
 const VOICE_API_KEY_STORAGE = 'voice_calling_api_key';
 
 const $ = (id) => document.getElementById(id);
@@ -493,9 +496,16 @@ function clearVoiceKeyError() {
   el.classList.add('hidden');
 }
 
-function openVoiceKeyModal(payload, btn) {
+function openVoiceKeyModal(payload, btn, options) {
   if (!btn) return;
-  state.voicePending = { payload, btn, originalText: btn.textContent };
+  const opts = options && typeof options === 'object' ? options : {};
+  state.voicePending = {
+    mode: 'single',
+    payload,
+    btn,
+    originalText: btn.textContent,
+    templateKey: opts.templateKey || null,
+  };
   state.voiceSubmitting = false;
   clearVoiceKeyError();
   const input = $('voiceApiKeyInput');
@@ -522,11 +532,162 @@ function openVoiceKeyModal(payload, btn) {
   }, 30);
 }
 
+function openVoiceKeyModalAll(result, btn) {
+  if (!btn || !result) return;
+  const templates = result.templates || [];
+  if (!templates.length) return;
+  state.voicePending = {
+    mode: 'all',
+    result,
+    btn,
+    originalText: btn.textContent,
+  };
+  state.voiceSubmitting = false;
+  clearVoiceKeyError();
+  const input = $('voiceApiKeyInput');
+  let savedKey = '';
+  try {
+    savedKey = window.localStorage.getItem(VOICE_API_KEY_STORAGE) || '';
+  } catch {
+    savedKey = '';
+  }
+  input.value = savedKey;
+  const schoolPart = result.schoolName ? ` — ${result.schoolName}` : '';
+  $('voiceKeySubtitle').textContent = `Sabhi Scripts (${templates.length} templates)${schoolPart}`;
+  const submitBtn = $('voiceKeySubmitBtn');
+  submitBtn.disabled = false;
+  submitBtn.textContent = 'Add All Scripts';
+  $('voiceKeyCancelBtn').disabled = false;
+  $('voiceKeyCloseBtn').disabled = false;
+  openModal('voiceKeyModal');
+  setTimeout(() => {
+    input.focus();
+    if (savedKey) input.select();
+  }, 30);
+}
+
 function closeVoiceKeyModal() {
   if (state.voiceSubmitting) return;
   closeModal('voiceKeyModal');
   state.voicePending = null;
   clearVoiceKeyError();
+}
+
+async function handleVoiceAllSubmit(pending, apiKey) {
+  const result = pending.result;
+  const templates = result.templates || [];
+  const total = templates.length;
+  const entries = templates.map((tpl, idx) => ({
+    tpl,
+    idx,
+    key: tpl.templateId || tpl.templateName || String(idx),
+    payload: buildVoiceCallingPayload(result, tpl),
+  }));
+  const pendingEntries = entries.filter((entry) => !state.voiceAddedByTemplate[entry.key]);
+  if (!pendingEntries.length) {
+    state.voicePending = null;
+    closeModal('voiceKeyModal');
+    clearVoiceKeyError();
+    showToast(`✅ Sabhi ${total} scripts pehle se added hain`);
+    return;
+  }
+
+  state.voiceSubmitting = true;
+  const submitBtn = $('voiceKeySubmitBtn');
+  const originalSubmitText = submitBtn.textContent;
+  const pendingBtn = pending.btn;
+  const pendingOriginal = pending.originalText;
+  const startAdded = entries.filter((entry) => !!state.voiceAddedByTemplate[entry.key]).length;
+  clearVoiceKeyError();
+  submitBtn.disabled = true;
+  submitBtn.textContent = `⏳ ${startAdded}/${total} add ho rahe hain…`;
+  $('voiceKeyCancelBtn').disabled = true;
+  $('voiceKeyCloseBtn').disabled = true;
+  if (pendingBtn) {
+    pendingBtn.disabled = true;
+    pendingBtn.textContent = `⏳ ${startAdded}/${total} add ho rahe hain…`;
+  }
+
+  const failures = [];
+  try {
+    for (let i = 0; i < pendingEntries.length; i++) {
+      const entry = pendingEntries[i];
+      const doneCount = startAdded + i + 1;
+      const progressText = `⏳ ${doneCount}/${total} add ho rahe hain…`;
+      submitBtn.textContent = progressText;
+      if (pendingBtn) pendingBtn.textContent = progressText;
+      const cardBtn = document.querySelector(`[data-voice-add-card="${entry.idx}"]`);
+      if (cardBtn) {
+        cardBtn.disabled = true;
+        cardBtn.classList.remove('voice-added');
+        cardBtn.textContent = '⏳ Add ho raha hai…';
+      }
+      try {
+        const data = await apiJson('/api/voice-calling/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apiKey, ...entry.payload }),
+        });
+        state.voiceAddedByTemplate[entry.key] = data.id;
+        try {
+          window.localStorage.setItem(VOICE_API_KEY_STORAGE, apiKey);
+        } catch {
+          /* ignore localStorage failure */
+        }
+        if (cardBtn) {
+          cardBtn.textContent = `✅ Added (ID ${data.id})`;
+          cardBtn.classList.add('voice-added');
+          cardBtn.disabled = true;
+        }
+      } catch (err) {
+        const msg =
+          (err && err.data && err.data.error) ||
+          (err && err.message) ||
+          'Voice Calling API se connect nahi hua';
+        const label = entry.tpl.displayName || entry.tpl.templateName || 'Template';
+        failures.push({ name: label, error: msg });
+        if (cardBtn) {
+          cardBtn.disabled = false;
+          cardBtn.classList.remove('voice-added');
+          cardBtn.textContent = 'Add to Voice Calling';
+        }
+      }
+    }
+  } finally {
+    state.voiceSubmitting = false;
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalSubmitText;
+    $('voiceKeyCancelBtn').disabled = false;
+    $('voiceKeyCloseBtn').disabled = false;
+    if (pendingBtn) {
+      pendingBtn.disabled = false;
+      pendingBtn.textContent = pendingOriginal;
+    }
+  }
+
+  const addedCount = entries.filter((entry) => !!state.voiceAddedByTemplate[entry.key]).length;
+  if (!failures.length && addedCount === total) {
+    if (pendingBtn) {
+      pendingBtn.disabled = true;
+      pendingBtn.classList.add('voice-added');
+    }
+    state.voicePending = null;
+    closeModal('voiceKeyModal');
+    clearVoiceKeyError();
+    const idsList = entries
+      .map((entry) => state.voiceAddedByTemplate[entry.key])
+      .filter((id) => id !== undefined && id !== null);
+    showToast(`✅ Sabhi ${total} scripts add ho gaye (IDs: ${idsList.join(', ')})`);
+    return;
+  }
+
+  const summary = `⚠️ ${addedCount}/${total} add hue, ${failures.length} fail: ${failures
+    .map((f) => `${f.name}: ${f.error}`)
+    .join('; ')}`;
+  const errEl = $('voiceKeyError');
+  errEl.textContent = summary;
+  errEl.classList.remove('hidden');
+  showToast(summary);
 }
 
 async function handleVoiceKeySubmit(event) {
@@ -542,6 +703,10 @@ async function handleVoiceKeySubmit(event) {
     errEl.textContent = 'API key daalo';
     errEl.classList.remove('hidden');
     input.focus();
+    return;
+  }
+  if (pending.mode === 'all') {
+    await handleVoiceAllSubmit(pending, apiKey);
     return;
   }
 
@@ -570,6 +735,9 @@ async function handleVoiceKeySubmit(event) {
       window.localStorage.setItem(VOICE_API_KEY_STORAGE, apiKey);
     } catch {
       /* ignore localStorage failure */
+    }
+    if (pending.templateKey) {
+      state.voiceAddedByTemplate[pending.templateKey] = data.id;
     }
     if (pendingBtn) {
       pendingBtn.textContent = `✅ Added (ID ${data.id})`;
@@ -1547,6 +1715,9 @@ function renderAllResult() {
       const activeIdx = tpl.files.indexOf(file);
       const intro = isIntroFile(file);
 
+      const tplKey = tpl.templateId || tpl.templateName || String(idx);
+      const addedId = state.voiceAddedByTemplate[tplKey];
+
       const bodyHtml = expanded
         ? `<div class="tpl-card-body">
             ${tpl.warnings && tpl.warnings.length ? warningsHtml(tpl.warnings) : ''}
@@ -1576,9 +1747,11 @@ function renderAllResult() {
               <span class="pill">${tpl.files.length} files</span>
             </button>
             <div class="tpl-card-actions">
-              <button type="button" class="btn btn-sm btn-voice has-tooltip" data-voice-add-card="${idx}" title="${esc(
+              <button type="button" class="btn btn-sm btn-voice has-tooltip${addedId ? ' voice-added' : ''}" data-voice-add-card="${idx}" title="${esc(
                 VOICE_CALLING_TOOLTIP
-              )}" data-tooltip="${esc(VOICE_CALLING_TOOLTIP)}">Add to Voice Calling</button>
+              )}" data-tooltip="${esc(VOICE_CALLING_TOOLTIP)}"${addedId ? ' disabled' : ''}>${
+                addedId ? `✅ Added (ID ${esc(addedId)})` : 'Add to Voice Calling'
+              }</button>
               <button type="button" class="btn btn-sm" data-download-active="${idx}" title="${esc(file.name)} download karo">⬇️ Download .md</button>
               <button type="button" class="btn btn-sm btn-primary" data-zip-card="${idx}">⬇️ Download ZIP</button>
             </div>
@@ -1587,6 +1760,13 @@ function renderAllResult() {
         </div>`;
     })
     .join('');
+
+  const allAdded =
+    result.templates.length > 0 &&
+    result.templates.every((tpl, idx) => {
+      const key = tpl.templateId || tpl.templateName || String(idx);
+      return Boolean(state.voiceAddedByTemplate[key]);
+    });
 
   container.classList.remove('hidden');
   container.innerHTML = `
@@ -1602,6 +1782,9 @@ function renderAllResult() {
           </p>
         </div>
         <div class="result-actions">
+          <button type="button" class="btn btn-sm btn-voice has-tooltip${allAdded ? ' voice-added' : ''}" id="allVoiceAddBtn" title="${esc(
+            VOICE_CALLING_ALL_TOOLTIP
+          )}" data-tooltip="${esc(VOICE_CALLING_ALL_TOOLTIP)}"${allAdded ? ' disabled' : ''}>Add All to Voice Calling</button>
           <button type="button" class="btn btn-primary" id="allZipBtn">⬇️ Download All ZIP</button>
         </div>
       </div>
@@ -1682,10 +1865,22 @@ function renderAllResult() {
   // Add to Voice Calling per template card
   container.querySelectorAll('[data-voice-add-card]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const tpl = result.templates[Number(btn.dataset.voiceAddCard)];
-      if (tpl) openVoiceKeyModal(buildVoiceCallingPayload(result, tpl), btn);
+      if (btn.disabled) return;
+      const idx = Number(btn.dataset.voiceAddCard);
+      const tpl = result.templates[idx];
+      if (!tpl) return;
+      const templateKey = tpl.templateId || tpl.templateName || String(idx);
+      openVoiceKeyModal(buildVoiceCallingPayload(result, tpl), btn, { templateKey });
     });
   });
+
+  const allVoiceBtn = $('allVoiceAddBtn');
+  if (allVoiceBtn) {
+    allVoiceBtn.addEventListener('click', () => {
+      if (allVoiceBtn.disabled) return;
+      openVoiceKeyModalAll(result, allVoiceBtn);
+    });
+  }
 
   $('allZipBtn').addEventListener('click', () => downloadZip('all'));
 }
@@ -1767,6 +1962,7 @@ async function handleAllGenerate(event) {
     });
     state.allResult = result;
     state.allValuesUsed = values;
+    state.voiceAddedByTemplate = {};
     state.allFileIndex = {};
     result.templates.forEach((tpl) => {
       state.allFileIndex[tpl.templateId] = 0;
