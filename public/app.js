@@ -1727,6 +1727,7 @@ async function handleSingleGenerate(event) {
     state.singleValuesUsed = values;
     state.singleActiveFile = 0;
     if (saveNameInput) saveNameInput.value = '';
+    if (result.saved) await loadSavedScripts();
     renderSingleResultArea();
     $('templateResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
     showToast(result.saved ? `Script ready · Saved ✅ (${result.saved.name})` : 'Script ready ho gayi ✅');
@@ -1772,6 +1773,7 @@ async function handleAllGenerate(event) {
     });
     state.allExpanded = new Set(result.templates.length ? [result.templates[0].templateId] : []);
     if (saveNameInput) saveNameInput.value = '';
+    if (result.saved) await loadSavedScripts();
     renderAllResult();
     $('allResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
     showToast(result.saved ? `Sabhi scripts ready · Saved ✅ (${result.saved.name})` : 'Sabhi scripts ready ho gayi ✅');

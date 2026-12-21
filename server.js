@@ -663,6 +663,13 @@ async function handleApi(req, res, url) {
   return sendError(res, 404, 'API route not found');
 }
 
+// Ensure the saved-scripts directory exists before serving requests.
+try {
+  savedLib.ensureSavedDir();
+} catch (err) {
+  console.error('[saved-dir init error]', err && err.message ? err.message : err);
+}
+
 const server = http.createServer(async (req, res) => {
   let url;
   try {
