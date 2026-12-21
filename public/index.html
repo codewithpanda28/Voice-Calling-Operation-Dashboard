@@ -39,7 +39,12 @@
             <h2>School Templates</h2>
             <p id="gallerySubtitle" class="muted">Templates load ho rahe hain…</p>
           </div>
-          <button type="button" id="refreshGalleryBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+          <div class="section-actions">
+            <button type="button" id="refreshGalleryBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+            <button type="button" id="manageTemplatesBtn" class="btn btn-sm">🔒 Manage Templates</button>
+            <button type="button" id="addTemplateBtn" class="btn btn-sm btn-primary hidden">+ Naya Template</button>
+            <button type="button" id="lockTemplatesBtn" class="btn btn-ghost btn-sm hidden">🔒 Lock</button>
+          </div>
         </div>
         <div id="templateGrid" class="grid" aria-live="polite"></div>
       </div>
@@ -96,6 +101,89 @@
       <div id="templateResult" class="result-wrap hidden"></div>
     </section>
   </main>
+
+
+  <!-- Operator passcode modal -->
+  <div id="passcodeModal" class="modal-backdrop hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="passcodeTitle">
+      <div class="modal-head">
+        <div>
+          <h3 id="passcodeTitle">Operator Login</h3>
+          <p class="muted small">Template manage karne ke liye passcode daalo.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="passcodeCloseBtn" aria-label="Band karo">✕</button>
+      </div>
+      <form id="passcodeForm" autocomplete="off">
+        <label class="sr-only" for="passcodeInput">Passcode</label>
+        <input id="passcodeInput" class="modal-input" type="password" inputmode="numeric" autocomplete="off" placeholder="Passcode" />
+        <div id="passcodeError" class="alert alert-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="passcodeCancelBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="passcodeSubmitBtn">Unlock karo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Operator template add/edit modal -->
+  <div id="editorModal" class="modal-backdrop hidden">
+    <div class="modal modal-xl" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
+      <div class="modal-head">
+        <div>
+          <h3 id="editorTitle">Naya Template</h3>
+          <p id="editorSubtitle" class="muted small"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="editorCloseBtn">✕ Band karo</button>
+      </div>
+      <form id="editorForm" autocomplete="off" novalidate>
+        <div class="editor-field" id="editorNameWrap">
+          <label for="editorName">Template name *</label>
+          <input id="editorName" type="text" placeholder="e.g. New School Call" />
+          <div id="editorSlugPreview" class="field-hint">Folder: —</div>
+        </div>
+
+        <div class="editor-field">
+          <label for="editorDescription">Description (3 short lines, optional)</label>
+          <textarea id="editorDescription" rows="4" placeholder="Line 1&#10;Line 2&#10;Line 3"></textarea>
+          <div class="field-hint">Har line gallery card par alag dikhegi. Ya description.txt upload karo:</div>
+          <input type="file" id="editorDescFile" accept=".txt,text/plain" />
+        </div>
+
+        <div class="editor-files-head">
+          <h4>5 Template Files *</h4>
+          <p class="muted small">Har file ke liye file upload karo ya content paste karo (max 500KB per file).</p>
+        </div>
+        <div id="editorFiles" class="editor-files"></div>
+
+        <div id="editorError" class="alert alert-error hidden" role="alert"></div>
+        <div class="form-footer">
+          <span id="editorStatus" class="validation-msg"></span>
+          <div class="modal-actions">
+            <button type="button" class="btn" id="editorCancelBtn">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="editorSaveBtn" disabled>Save karo</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete confirmation modal -->
+  <div id="deleteModal" class="modal-backdrop hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+      <div class="modal-head">
+        <div>
+          <h3 id="deleteTitle">Template delete karein?</h3>
+          <p id="deleteMessage" class="muted small"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="deleteCloseBtn" aria-label="Band karo">✕</button>
+      </div>
+      <div id="deleteError" class="alert alert-error hidden" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="deleteCancelBtn">Cancel</button>
+        <button type="button" class="btn btn-danger" id="deleteConfirmBtn">🗑️ Haan, delete karo</button>
+      </div>
+    </div>
+  </div>
 
   <footer class="footer">
     <p>Sab data local server par process hota hai — koi external database nahi. Templates source: <code>templates/</code></p>

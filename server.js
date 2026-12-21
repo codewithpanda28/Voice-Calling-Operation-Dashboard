@@ -2,15 +2,50 @@
 
 const http = require('http');
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const { URL } = require('url');
 
 const templatesLib = require('./lib/templates');
 const { buildZip } = require('./lib/zip');
 
+function loadLocalEnv() {
+  try {
+    const envPath = path.join(__dirname, '.env');
+    if (!fs.existsSync(envPath)) return;
+    const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const idx = trimmed.indexOf('=');
+      if (idx <= 0) continue;
+      const key = trimmed.slice(0, idx).trim();
+      let value = trimmed.slice(idx + 1).trim();
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      if (key && process.env[key] === undefined) process.env[key] = value;
+    }
+  } catch {
+    /* ignore unreadable .env */
+  }
+}
+
+loadLocalEnv();
+
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const TEMPLATE_PASSCODE = process.env.TEMPLATE_PASSCODE || '180117';
+const SESSION_COOKIE = 'tpl_ops_session';
+const SESSION_TTL_MS = 45 * 60 * 1000;
+const MAX_LOGIN_FAILURES = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const operatorSessions = new Map();
+const loginAttempts = new Map();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -22,18 +57,120 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function sendJson(res, status, payload) {
+function sendJson(res, status, payload, extraHeaders) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
+    ...(extraHeaders || {}),
   });
   res.end(body);
 }
 
-function sendError(res, status, message, extra = {}) {
-  sendJson(res, status, { error: message, ...extra });
+function sendError(res, status, message, extra = {}, extraHeaders) {
+  sendJson(res, status, { error: message, ...extra }, extraHeaders);
+}
+
+/* ---------------- Operator auth (passcode + session cookie) ---------------- */
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie;
+  if (!raw) return out;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    let value = part.slice(idx + 1).trim();
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      /* keep raw value */
+    }
+    if (key) out[key] = value;
+  }
+  return out;
+}
+
+function pruneSessions() {
+  const now = Date.now();
+  for (const [token, expiresAt] of operatorSessions.entries()) {
+    if (expiresAt <= now) operatorSessions.delete(token);
+  }
+}
+
+function createOperatorSession() {
+  pruneSessions();
+  const token = crypto.randomBytes(32).toString('hex');
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  operatorSessions.set(token, expiresAt);
+  return { token, expiresAt };
+}
+
+function getUnlockedSession(req) {
+  const token = parseCookies(req)[SESSION_COOKIE];
+  if (!token) return null;
+  const expiresAt = operatorSessions.get(token);
+  if (!expiresAt) return null;
+  if (expiresAt <= Date.now()) {
+    operatorSessions.delete(token);
+    return null;
+  }
+  return { token, expiresAt };
+}
+
+function requireOperator(req, res) {
+  const session = getUnlockedSession(req);
+  if (!session) {
+    sendError(res, 401, 'Pehle passcode se unlock karo');
+    return null;
+  }
+  return session;
+}
+
+function sessionCookieHeader(token) {
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`;
+}
+
+function expiredSessionCookieHeader() {
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+}
+
+function safePasscodeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a == null ? '' : a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b == null ? '' : b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function clientIp(req) {
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function loginLockRemaining(ip) {
+  const entry = loginAttempts.get(ip);
+  if (!entry) return 0;
+  if (entry.lockedUntil && entry.lockedUntil > Date.now()) return entry.lockedUntil - Date.now();
+  if (entry.lockedUntil && entry.lockedUntil <= Date.now()) loginAttempts.delete(ip);
+  return 0;
+}
+
+function decodeUrlSegment(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+function sendTemplateMutationError(res, err) {
+  if (!err) return sendError(res, 400, 'Request fail');
+  if (err.code === 'EXISTS') return sendError(res, 409, err.message);
+  if (err.code === 'NOT_FOUND') return sendError(res, 404, err.message);
+  if (err.code === 'VALIDATION' || err.code === 'INVALID_SLUG') {
+    return sendError(res, 400, err.message, err.details ? { details: err.details } : {});
+  }
+  return sendError(res, 400, err.message || 'Request fail');
 }
 
 function readJsonBody(req, limitBytes = 2 * 1024 * 1024) {
@@ -109,6 +246,147 @@ function serveStatic(req, res, pathname) {
 async function handleApi(req, res, url) {
   const pathname = url.pathname;
 
+  /* ---- Operator auth / passcode routes ---- */
+  if (req.method === 'POST' && pathname === '/api/templates/unlock') {
+    let body;
+    try {
+      body = await readJsonBody(req, 4096);
+    } catch (err) {
+      return sendError(res, err.statusCode || 400, err.message || 'Invalid request');
+    }
+    const ip = clientIp(req);
+    const lockRemaining = loginLockRemaining(ip);
+    if (lockRemaining > 0) {
+      const seconds = Math.ceil(lockRemaining / 1000);
+      return sendError(
+        res,
+        429,
+        'Bahut zyada galat koshish. Thodi der baad try karo.',
+        { locked: true, retryAfterSeconds: seconds },
+        { 'Retry-After': String(seconds) }
+      );
+    }
+    const passcode = typeof body.passcode === 'string' ? body.passcode : '';
+    if (!safePasscodeEqual(passcode, TEMPLATE_PASSCODE)) {
+      const entry = loginAttempts.get(ip) || { count: 0, lockedUntil: 0 };
+      entry.count += 1;
+      if (entry.count >= MAX_LOGIN_FAILURES && !entry.lockedUntil) {
+        entry.lockedUntil = Date.now() + LOGIN_LOCK_MS;
+      }
+      loginAttempts.set(ip, entry);
+      const locked = entry.lockedUntil > Date.now();
+      const remaining = Math.max(0, MAX_LOGIN_FAILURES - entry.count);
+      if (locked) {
+        return sendError(
+          res,
+          403,
+          'Galat passcode. 15 minute ke liye locked.',
+          { locked: true, attemptsRemaining: 0 },
+          { 'Retry-After': String(Math.ceil(LOGIN_LOCK_MS / 1000)) }
+        );
+      }
+      return sendError(res, 403, 'Galat passcode', { locked: false, attemptsRemaining: remaining });
+    }
+    loginAttempts.delete(ip);
+    const session = createOperatorSession();
+    return sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        unlocked: true,
+        expiresInSeconds: Math.floor(SESSION_TTL_MS / 1000),
+      },
+      { 'Set-Cookie': sessionCookieHeader(session.token) }
+    );
+  }
+
+  const lockRouteMatch = pathname.match(/^\/api\/templates\/([^/]+)\/lock$/);
+  if (req.method === 'POST' && (pathname === '/api/templates/logout' || lockRouteMatch)) {
+    const token = parseCookies(req)[SESSION_COOKIE];
+    if (token) operatorSessions.delete(token);
+    return sendJson(
+      res,
+      200,
+      { ok: true, unlocked: false },
+      { 'Set-Cookie': expiredSessionCookieHeader() }
+    );
+  }
+
+  if (req.method === 'GET' && pathname === '/api/templates/session') {
+    const session = getUnlockedSession(req);
+    return sendJson(res, 200, { unlocked: Boolean(session) });
+  }
+
+  const rawRouteMatch = pathname.match(/^\/api\/templates\/([^/]+)\/raw$/);
+  if (req.method === 'GET' && rawRouteMatch) {
+    if (!requireOperator(req, res)) return;
+    const slug = decodeUrlSegment(rawRouteMatch[1]);
+    if (slug === null) return sendError(res, 400, 'Invalid template name');
+    try {
+      const data = templatesLib.getTemplateForEdit(slug);
+      return sendJson(res, 200, data);
+    } catch (err) {
+      return sendTemplateMutationError(res, err);
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/templates') {
+    if (!requireOperator(req, res)) return;
+    let body;
+    try {
+      body = await readJsonBody(req, 8 * 1024 * 1024);
+    } catch (err) {
+      return sendError(res, err.statusCode || 400, err.message || 'Invalid request');
+    }
+    try {
+      const result = templatesLib.createTemplate({
+        name: body.name,
+        description: body.description,
+        files: body.files,
+      });
+      return sendJson(res, 201, { ok: true, id: result.slug, slug: result.slug });
+    } catch (err) {
+      return sendTemplateMutationError(res, err);
+    }
+  }
+
+  const templateItemMatch = pathname.match(/^\/api\/templates\/([^/]+)$/);
+  if (req.method === 'PUT' && templateItemMatch) {
+    if (!requireOperator(req, res)) return;
+    const slug = decodeUrlSegment(templateItemMatch[1]);
+    if (slug === null) return sendError(res, 400, 'Invalid template name');
+    let body;
+    try {
+      body = await readJsonBody(req, 8 * 1024 * 1024);
+    } catch (err) {
+      return sendError(res, err.statusCode || 400, err.message || 'Invalid request');
+    }
+    try {
+      const result = templatesLib.updateTemplate(slug, {
+        description: body.description,
+        files: body.files,
+        hasDescription: Object.prototype.hasOwnProperty.call(body, 'description'),
+      });
+      return sendJson(res, 200, { ok: true, id: result.slug, slug: result.slug });
+    } catch (err) {
+      return sendTemplateMutationError(res, err);
+    }
+  }
+
+  if (req.method === 'DELETE' && templateItemMatch) {
+    if (!requireOperator(req, res)) return;
+    const slug = decodeUrlSegment(templateItemMatch[1]);
+    if (slug === null) return sendError(res, 400, 'Invalid template name');
+    try {
+      const result = templatesLib.deleteTemplate(slug);
+      return sendJson(res, 200, { ok: true, deleted: result.slug });
+    } catch (err) {
+      return sendTemplateMutationError(res, err);
+    }
+  }
+
+  /* ---- Public template / generation APIs ---- */
   if (req.method === 'GET' && pathname === '/api/templates') {
     const templates = templatesLib.listTemplatesSummary();
     const allMeta = templatesLib.getAllScriptsMeta(templatesLib.loadAllTemplates());

@@ -75,3 +75,18 @@ npm run dev          # ya: npm start
 
 Files: `server.js` (HTTP server + API), `lib/templates.js` (scan/parse/generate),
 `lib/zip.js` (dependency-free ZIP writer), `public/` (`index.html`, `styles.css`, `app.js`).
+
+### Operator: template add / edit / delete
+
+Gallery me **🔒 Manage Templates** button operator ke liye hai. Passcode server-side
+`TEMPLATE_PASSCODE` env var se aata hai (local `.env` me set karo — `.env` gitignored hai,
+commit mat karo). Sahi passcode par 45 minute ka HttpOnly session cookie milta hai; uske baad
+gallery cards par **Edit** / **Delete** aur **+ Naya Template** controls dikhte hain.
+5 galat koshishon par 15 minute ka lock lag jaata hai.
+
+- API: `POST /api/templates/unlock`, `POST /api/templates/logout`, `GET /api/templates/session`,
+  `GET /api/templates/:slug/raw`, `POST /api/templates`, `PUT /api/templates/:slug`,
+  `DELETE /api/templates/:slug` — mutations ke liye unlocked session zaroori hai.
+- Naye template ke liye 5 required `.template.md` files (`script`, `intro`, `knowledge_base`,
+  `analysis`, `client_data`) aur optional description (3 short lines) do.
+- Public gallery/forms/generate APIs waise hi kaam karte hain; visitors ko edit/delete controls nahi dikhte.

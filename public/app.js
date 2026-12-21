@@ -14,7 +14,20 @@ const state = {
   allExpanded: new Set(),
   homeMode: 'gallery',
   allFieldsRendered: false,
+  operatorUnlocked: false,
+  editingSlug: null,
+  deleteSlug: null,
 };
+
+const REQUIRED_TEMPLATE_FILES = [
+  'script.template.md',
+  'intro.template.md',
+  'knowledge_base.template.md',
+  'analysis.template.md',
+  'client_data.template.md',
+];
+const MAX_TEMPLATE_FILE_BYTES = 500 * 1024;
+const MAX_DESCRIPTION_BYTES = 20 * 1024;
 
 const $ = (id) => document.getElementById(id);
 
@@ -173,17 +186,479 @@ function renderGallery() {
       const descHtml = descLines.length
         ? `<div class="card-desc">${descLines.map((line) => `<div class="card-desc-line">${esc(line)}</div>`).join('')}</div>`
         : '';
+      const operatorHtml = state.operatorUnlocked
+        ? `<div class="card-operator-actions">
+            <button type="button" class="btn btn-sm" data-card-action="edit" data-template-id="${esc(tpl.id)}">✏️ Edit</button>
+            <button type="button" class="btn btn-sm btn-danger-soft" data-card-action="delete" data-template-id="${esc(tpl.id)}">🗑️ Delete</button>
+          </div>`
+        : '';
       return `
-        <button type="button" class="template-card" data-template-id="${esc(tpl.id)}">
+        <div class="template-card" role="button" tabindex="0" data-template-id="${esc(tpl.id)}" aria-label="${esc(tpl.displayName)} template kholo">
           <h3 class="card-title">${esc(tpl.displayName)}</h3>
           ${descHtml}
-        </button>`;
+          ${operatorHtml}
+        </div>`;
     })
     .join('');
 
   grid.querySelectorAll('.template-card').forEach((card) => {
-    card.addEventListener('click', () => openTemplateForm(card.dataset.templateId));
+    card.addEventListener('click', (event) => {
+      if (event.target.closest('[data-card-action]')) return;
+      openTemplateForm(card.dataset.templateId);
+    });
+    card.addEventListener('keydown', (event) => {
+      if (event.target !== card) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        openTemplateForm(card.dataset.templateId);
+      }
+    });
   });
+
+  grid.querySelectorAll('[data-card-action]').forEach((btn) => {
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const id = btn.dataset.templateId;
+      const tpl = state.templates.find((t) => t.id === id);
+      if (btn.dataset.cardAction === 'edit') {
+        openEditTemplateModal(id);
+      } else if (btn.dataset.cardAction === 'delete') {
+        openDeleteModal(id, tpl ? tpl.displayName : id);
+      }
+    });
+  });
+}
+
+/* ---------------- Operator mode (passcode protected add/edit/delete) ---------------- */
+
+function updateOperatorUi() {
+  const unlocked = state.operatorUnlocked;
+  const manageBtn = $('manageTemplatesBtn');
+  const addBtn = $('addTemplateBtn');
+  const lockBtn = $('lockTemplatesBtn');
+  if (manageBtn) manageBtn.classList.toggle('hidden', unlocked);
+  if (addBtn) addBtn.classList.toggle('hidden', !unlocked);
+  if (lockBtn) lockBtn.classList.toggle('hidden', !unlocked);
+}
+
+function updateBodyModalClass() {
+  const anyOpen = Array.from(document.querySelectorAll('.modal-backdrop')).some(
+    (el) => !el.classList.contains('hidden')
+  );
+  document.body.classList.toggle('modal-open', anyOpen);
+}
+
+function openModal(id) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.remove('hidden');
+  updateBodyModalClass();
+}
+
+function closeModal(id) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.add('hidden');
+  updateBodyModalClass();
+}
+
+function clearPasscodeError() {
+  const el = $('passcodeError');
+  el.textContent = '';
+  el.classList.add('hidden');
+}
+
+function openPasscodeModal() {
+  clearPasscodeError();
+  $('passcodeInput').value = '';
+  openModal('passcodeModal');
+  setTimeout(() => $('passcodeInput').focus(), 30);
+}
+
+function closePasscodeModal() {
+  closeModal('passcodeModal');
+  $('passcodeInput').value = '';
+  clearPasscodeError();
+}
+
+async function handlePasscodeSubmit(event) {
+  event.preventDefault();
+  clearPasscodeError();
+  const input = $('passcodeInput');
+  const passcode = input.value;
+  if (!passcode) {
+    $('passcodeError').textContent = 'Passcode daalo';
+    $('passcodeError').classList.remove('hidden');
+    input.focus();
+    return;
+  }
+  const btn = $('passcodeSubmitBtn');
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Check ho raha hai…';
+  try {
+    await apiJson('/api/templates/unlock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode }),
+    });
+    input.value = '';
+    closePasscodeModal();
+    state.operatorUnlocked = true;
+    updateOperatorUi();
+    renderGallery();
+    showToast('Operator mode unlock ho gaya ✅');
+  } catch (err) {
+    let message = err.message || 'Galat passcode';
+    if (err.status === 403 && err.data && err.data.locked) {
+      message = 'Galat passcode. 15 minute ke liye locked.';
+    }
+    $('passcodeError').textContent = message;
+    $('passcodeError').classList.remove('hidden');
+    input.select();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+}
+
+async function loadSessionState() {
+  try {
+    const data = await apiJson('/api/templates/session');
+    state.operatorUnlocked = Boolean(data && data.unlocked);
+  } catch {
+    state.operatorUnlocked = false;
+  }
+  updateOperatorUi();
+}
+
+async function lockOperator() {
+  try {
+    await apiJson('/api/templates/logout', { method: 'POST' });
+  } catch {
+    /* ignore */
+  }
+  state.operatorUnlocked = false;
+  updateOperatorUi();
+  closeEditorModal();
+  closeDeleteModal();
+  renderGallery();
+  showToast('Lock ho gaya 🔒');
+}
+
+async function handleSessionExpired() {
+  state.operatorUnlocked = false;
+  state.editingSlug = null;
+  state.deleteSlug = null;
+  updateOperatorUi();
+  closeEditorModal();
+  closeDeleteModal();
+  closePasscodeModal();
+  renderGallery();
+  showGlobalError('Session expire ho gaya — phir passcode daal ke unlock karo.');
+  openPasscodeModal();
+}
+
+function slugPreview(name) {
+  const raw = String(name == null ? '' : name).trim();
+  if (!raw || raw.includes('/') || raw.includes('\\') || raw.includes('..')) return '';
+  return raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s-]+/g, '_')
+    .replace(/[^A-Za-z0-9_]/g, '')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+}
+
+function byteLength(str) {
+  try {
+    return new TextEncoder().encode(String(str)).length;
+  } catch {
+    return String(str).length;
+  }
+}
+
+function clearEditorError() {
+  const el = $('editorError');
+  el.textContent = '';
+  el.classList.add('hidden');
+}
+
+function showEditorError(message) {
+  const el = $('editorError');
+  el.textContent = message;
+  el.classList.remove('hidden');
+}
+
+function getEditorFileValue(name) {
+  const ta = Array.from($('editorFiles').querySelectorAll('[data-editor-file-content]')).find(
+    (el) => el.dataset.editorFileContent === name
+  );
+  return ta ? ta.value : '';
+}
+
+async function handleEditorFileInput(input) {
+  const name = input.dataset.editorFileInput;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  clearEditorError();
+  if (file.size > MAX_TEMPLATE_FILE_BYTES) {
+    showEditorError(`${name} 500KB se badi hai`);
+    input.value = '';
+    return;
+  }
+  try {
+    const text = await file.text();
+    const ta = Array.from($('editorFiles').querySelectorAll('[data-editor-file-content]')).find(
+      (el) => el.dataset.editorFileContent === name
+    );
+    if (ta) ta.value = text;
+    if (!text.trim()) showEditorError(`${name} file khaali hai`);
+    updateEditorValidation();
+  } catch {
+    showEditorError(`${name} file read nahi hui`);
+  }
+}
+
+function renderEditorFileFields(files) {
+  const container = $('editorFiles');
+  container.innerHTML = REQUIRED_TEMPLATE_FILES.map(
+    (name) => `
+      <div class="editor-file-card" data-editor-file="${esc(name)}">
+        <div class="file-head">
+          <span class="file-name">${esc(name)} <span class="req-star">*</span></span>
+          <span class="muted small">File choose karo (naam koi bhi) ya content paste karo</span>
+        </div>
+        <input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" data-editor-file-input="${esc(name)}" />
+        <textarea data-editor-file-content="${esc(name)}" rows="8" placeholder="${esc(name)} ka content yahan paste karo…">${esc(
+          (files && files[name]) || ''
+        )}</textarea>
+      </div>`
+  ).join('');
+  container.querySelectorAll('[data-editor-file-content]').forEach((ta) => {
+    ta.addEventListener('input', () => {
+      clearEditorError();
+      updateEditorValidation();
+    });
+  });
+  container.querySelectorAll('[data-editor-file-input]').forEach((input) => {
+    input.addEventListener('change', () => handleEditorFileInput(input));
+  });
+}
+
+function validateEditorState() {
+  const problems = [];
+  const isEdit = Boolean(state.editingSlug);
+  if (!isEdit) {
+    const rawName = $('editorName').value.trim();
+    if (!rawName) {
+      problems.push('Template name');
+    } else if (rawName.includes('/') || rawName.includes('\\') || rawName.includes('..')) {
+      problems.push('Template name me / ya .. nahi ho sakta');
+    } else if (!slugPreview(rawName)) {
+      problems.push('Valid template name');
+    }
+  }
+  for (const name of REQUIRED_TEMPLATE_FILES) {
+    const value = getEditorFileValue(name);
+    if (!value.trim()) {
+      problems.push(name);
+    } else if (value.includes('\u0000')) {
+      problems.push(`${name} (invalid text)`);
+    } else if (byteLength(value) > MAX_TEMPLATE_FILE_BYTES) {
+      problems.push(`${name} (500KB se badi)`);
+    }
+  }
+  return problems;
+}
+
+function updateEditorValidation() {
+  const problems = validateEditorState();
+  const btn = $('editorSaveBtn');
+  const msg = $('editorStatus');
+  btn.disabled = problems.length > 0;
+  if (problems.length) {
+    msg.textContent = `⚠️ Ye zaroori cheezein bharo: ${problems.slice(0, 4).join(', ')}${
+      problems.length > 4 ? ' …' : ''
+    }`;
+    msg.classList.remove('ok');
+  } else {
+    msg.textContent = '✅ Sab files ready hain — "Save karo" dabao.';
+    msg.classList.add('ok');
+  }
+}
+
+function updateEditorSlugPreview() {
+  const slug = slugPreview($('editorName').value);
+  $('editorSlugPreview').textContent = `Folder: ${slug || '—'}`;
+}
+
+function openAddTemplateModal() {
+  if (!state.operatorUnlocked) return;
+  state.editingSlug = null;
+  $('editorTitle').textContent = 'Naya Template';
+  $('editorSubtitle').textContent = 'Template name, description aur 5 required files bharo.';
+  $('editorNameWrap').classList.remove('hidden');
+  const nameInput = $('editorName');
+  nameInput.disabled = false;
+  nameInput.value = '';
+  $('editorDescription').value = '';
+  $('editorDescFile').value = '';
+  clearEditorError();
+  renderEditorFileFields({});
+  updateEditorSlugPreview();
+  updateEditorValidation();
+  openModal('editorModal');
+  setTimeout(() => nameInput.focus(), 30);
+}
+
+async function openEditTemplateModal(slug) {
+  if (!state.operatorUnlocked) return;
+  showGlobalError('');
+  try {
+    const data = await apiJson(`/api/templates/${encodeURIComponent(slug)}/raw`);
+    state.editingSlug = data.slug;
+    $('editorTitle').textContent = `Edit: ${String(data.slug).replace(/_/g, ' ')}`;
+    $('editorSubtitle').textContent = `Folder: templates/${data.slug}/ — description aur files update karo.`;
+    $('editorNameWrap').classList.add('hidden');
+    $('editorName').value = data.slug;
+    $('editorDescription').value = data.description || '';
+    $('editorDescFile').value = '';
+    clearEditorError();
+    renderEditorFileFields(data.files || {});
+    updateEditorValidation();
+    openModal('editorModal');
+  } catch (err) {
+    if (err.status === 401) {
+      await handleSessionExpired();
+      return;
+    }
+    showGlobalError(`Template edit ke liye load nahi hua: ${err.message}`);
+  }
+}
+
+function closeEditorModal() {
+  closeModal('editorModal');
+  state.editingSlug = null;
+  clearEditorError();
+}
+
+async function handleEditorDescFileChange() {
+  const input = $('editorDescFile');
+  const file = input.files && input.files[0];
+  if (!file) return;
+  clearEditorError();
+  if (file.size > MAX_DESCRIPTION_BYTES) {
+    showEditorError('description.txt 20KB se badi hai');
+    input.value = '';
+    return;
+  }
+  try {
+    const text = await file.text();
+    $('editorDescription').value = text.replace(/\r\n?/g, '\n').trim();
+    showToast('Description file load ho gayi');
+  } catch {
+    showEditorError('Description file read nahi hui');
+  }
+}
+
+async function handleEditorSubmit(event) {
+  event.preventDefault();
+  const problems = validateEditorState();
+  if (problems.length) {
+    updateEditorValidation();
+    return;
+  }
+  const description = $('editorDescription').value;
+  const files = {};
+  for (const name of REQUIRED_TEMPLATE_FILES) {
+    files[name] = getEditorFileValue(name);
+  }
+  const btn = $('editorSaveBtn');
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ Save ho raha hai…';
+  clearEditorError();
+  try {
+    if (state.editingSlug) {
+      await apiJson(`/api/templates/${encodeURIComponent(state.editingSlug)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description, files }),
+      });
+      closeEditorModal();
+      await loadBootstrap();
+      showToast('Template update ho gaya ✅');
+    } else {
+      const name = $('editorName').value.trim();
+      await apiJson('/api/templates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description, files }),
+      });
+      closeEditorModal();
+      await loadBootstrap();
+      showToast('Naya template add ho gaya ✅');
+    }
+  } catch (err) {
+    if (err.status === 401) {
+      closeEditorModal();
+      await handleSessionExpired();
+      return;
+    }
+    showEditorError(err.message || 'Save nahi ho paya');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+    updateEditorValidation();
+  }
+}
+
+function openDeleteModal(slug, displayName) {
+  if (!state.operatorUnlocked) return;
+  state.deleteSlug = slug;
+  $('deleteMessage').textContent = `"${displayName}" template folder (templates/${slug}/) permanently delete ho jayega.`;
+  $('deleteError').textContent = '';
+  $('deleteError').classList.add('hidden');
+  openModal('deleteModal');
+}
+
+function closeDeleteModal() {
+  closeModal('deleteModal');
+  state.deleteSlug = null;
+  $('deleteError').textContent = '';
+  $('deleteError').classList.add('hidden');
+}
+
+async function handleDeleteConfirm() {
+  const slug = state.deleteSlug;
+  if (!slug) return;
+  const btn = $('deleteConfirmBtn');
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ Delete ho raha hai…';
+  const errEl = $('deleteError');
+  errEl.textContent = '';
+  errEl.classList.add('hidden');
+  try {
+    await apiJson(`/api/templates/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+    closeDeleteModal();
+    await loadBootstrap();
+    showToast('Template delete ho gaya 🗑️');
+  } catch (err) {
+    if (err.status === 401) {
+      closeDeleteModal();
+      await handleSessionExpired();
+      return;
+    }
+    errEl.textContent = err.message || 'Delete nahi ho paya';
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
 }
 
 /* ---------------- Single template form ---------------- */
@@ -831,7 +1306,41 @@ function init() {
     showToast('Templates refresh ho gaye');
   });
 
-  loadBootstrap();
+  // Operator controls
+  $('manageTemplatesBtn').addEventListener('click', openPasscodeModal);
+  $('addTemplateBtn').addEventListener('click', openAddTemplateModal);
+  $('lockTemplatesBtn').addEventListener('click', lockOperator);
+  $('passcodeForm').addEventListener('submit', handlePasscodeSubmit);
+  $('passcodeCloseBtn').addEventListener('click', closePasscodeModal);
+  $('passcodeCancelBtn').addEventListener('click', closePasscodeModal);
+  $('editorForm').addEventListener('submit', handleEditorSubmit);
+  $('editorCloseBtn').addEventListener('click', closeEditorModal);
+  $('editorCancelBtn').addEventListener('click', closeEditorModal);
+  $('editorName').addEventListener('input', () => {
+    updateEditorSlugPreview();
+    updateEditorValidation();
+  });
+  $('editorDescFile').addEventListener('change', handleEditorDescFileChange);
+  $('deleteCancelBtn').addEventListener('click', closeDeleteModal);
+  $('deleteCloseBtn').addEventListener('click', closeDeleteModal);
+  $('deleteConfirmBtn').addEventListener('click', handleDeleteConfirm);
+
+  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('mousedown', (event) => {
+      if (event.target !== backdrop) return;
+      if (backdrop.id === 'passcodeModal') closePasscodeModal();
+      else if (backdrop.id === 'editorModal') closeEditorModal();
+      else if (backdrop.id === 'deleteModal') closeDeleteModal();
+    });
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (!$('deleteModal').classList.contains('hidden')) closeDeleteModal();
+    else if (!$('passcodeModal').classList.contains('hidden')) closePasscodeModal();
+    else if (!$('editorModal').classList.contains('hidden')) closeEditorModal();
+  });
+
+  loadSessionState().then(() => loadBootstrap());
 }
 
 document.addEventListener('DOMContentLoaded', init);
