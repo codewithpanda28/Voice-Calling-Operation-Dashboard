@@ -607,7 +607,7 @@ async function handleVoiceKeySubmit(event) {
 
 /* ---------------- Choice modal (form vs request client details) ---------------- */
 
-function buildDetailsRequestMessage({ title, fields, confirmItems, isAll }) {
+function buildDetailsRequestMessage({ title, fields, isAll }) {
   const lines = [];
   lines.push(
     isAll
@@ -631,13 +631,6 @@ function buildDetailsRequestMessage({ title, fields, confirmItems, isAll }) {
     });
   } else {
     lines.push('Fields load nahi hue — form khol kar details dekh lo.');
-  }
-  if (confirmItems && confirmItems.length) {
-    lines.push('');
-    lines.push('Ye bhi batana hai:');
-    confirmItems.forEach((item, idx) => {
-      lines.push(`${idx + 1}. ${item}`);
-    });
   }
   lines.push('');
   lines.push('Thanks!');
@@ -702,22 +695,18 @@ async function handleChoiceRequest() {
   state.choiceMessage = '';
   try {
     let fields;
-    let confirmItems;
     let title;
     if (ctx.type === 'all') {
       fields = state.allRequestFields.length ? state.allRequestFields : state.allFields;
-      confirmItems = state.allConfirmItems || [];
       title = 'Sabhi Scripts ek saath';
     } else {
       const data = await apiJson(`/api/templates/${encodeURIComponent(ctx.id)}`);
       fields = data.template.fields || [];
-      confirmItems = data.template.confirmItems || [];
       title = data.template.displayName || ctx.displayName;
     }
     const message = buildDetailsRequestMessage({
       title,
       fields,
-      confirmItems,
       isAll: ctx.type === 'all',
     });
     state.choiceMessage = message;
