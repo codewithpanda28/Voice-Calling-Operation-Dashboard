@@ -1,3 +1,3 @@
-Admission enquiry leads ko call — 3 basic details leti hai.
-Naam, city/area aur admission class poochhti hai.
-Phir short school intro + current school + thank you.
+Yeh call admission ke liye enquiry karne wale parents ko hoti hai.
+Unka naam, city aur admission class poochha jaata hai.
+Phir school ke baare me thoda intro diya jaata hai.
