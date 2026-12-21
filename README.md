@@ -90,3 +90,15 @@ gallery cards par **Edit** / **Delete** aur **+ Naya Template** controls dikhte 
 - Naye template ke liye 5 required `.template.md` files (`script`, `intro`, `knowledge_base`,
   `analysis`, `client_data`) aur optional description (3 short lines) do.
 - Public gallery/forms/generate APIs waise hi kaam karte hain; visitors ko edit/delete controls nahi dikhte.
+
+### Saved Scripts + Variables
+
+- Har generation (single template ya All Scripts) server par auto-save hoti hai —
+  `data/saved_scripts/` me JSON file (gitignored). **💾 Saved Scripts** tab se list dekho,
+  search karo, preview/copy/download ZIP karo ya delete karo. "Script ka naam" optional hai
+  (blank chhodo to school name use hota hai).
+- Form/result par **Variables** box engine variables (`{customerName}`, `{studentName}`,
+  `{DueAmount}` etc.) dikhata hai — ye calling system lead data se auto-fill karta hai,
+  user inhe bharata nahi. Har variable copy ho sakta hai.
+- APIs: `GET /api/saved-scripts`, `GET /api/saved-scripts/:id`,
+  `GET /api/saved-scripts/:id/zip`, `DELETE /api/saved-scripts/:id`.

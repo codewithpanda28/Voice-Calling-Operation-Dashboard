@@ -17,6 +17,15 @@ const state = {
   operatorUnlocked: false,
   editingSlug: null,
   deleteSlug: null,
+  deleteKind: 'template',
+  deleteSavedId: null,
+  allVariables: [],
+  savedScripts: [],
+  savedQuery: '',
+  savedDetailRecord: null,
+  savedDetailFileIndex: 0,
+  savedAllFileIndex: {},
+  savedAllExpanded: new Set(),
 };
 
 const REQUIRED_TEMPLATE_FILES = [
@@ -216,6 +225,58 @@ function bindFieldInputs(container, onInput) {
       else el.classList.remove('invalid');
     });
   });
+}
+
+/* ---------------- Variables box + saved helpers ---------------- */
+
+function variablesBoxHtml(variables) {
+  const list = (variables || []).filter((v) => v && v.name);
+  if (!list.length) return '';
+  return `
+    <div class="variables-box">
+      <div class="variables-head">
+        <div>
+          <h4 class="variables-title">Variables</h4>
+          <p class="muted small">Ye engine variables calling system lead data se auto-fill karta hai — inhe bharna nahi hai.</p>
+        </div>
+        <button type="button" class="btn btn-sm" data-copy-all-variables="1">📋 Copy all variables</button>
+      </div>
+      <div class="variables-list">
+        ${list
+          .map(
+            (v) => `
+          <div class="variable-chip">
+            <code class="variable-name">${esc(v.name)}</code>
+            <span class="variable-meaning">${esc(v.meaning || 'Engine variable')}</span>
+            <button type="button" class="btn btn-sm variable-copy-btn" data-copy-variable="${esc(v.name)}" aria-label="${esc(v.name)} copy karo">📋 Copy</button>
+          </div>`
+          )
+          .join('')}
+      </div>
+    </div>`;
+}
+
+function renderAllVariables() {
+  const el = $('allVariables');
+  if (!el) return;
+  el.innerHTML = variablesBoxHtml(state.allVariables);
+}
+
+function formatSavedDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  try {
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return d.toLocaleString();
+  }
 }
 
 /* ---------------- Gallery ---------------- */
@@ -671,8 +732,22 @@ async function handleEditorSubmit(event) {
 
 function openDeleteModal(slug, displayName) {
   if (!state.operatorUnlocked) return;
+  state.deleteKind = 'template';
   state.deleteSlug = slug;
+  state.deleteSavedId = null;
+  $('deleteTitle').textContent = 'Template delete karein?';
   $('deleteMessage').textContent = `"${displayName}" template folder (templates/${slug}/) permanently delete ho jayega.`;
+  $('deleteError').textContent = '';
+  $('deleteError').classList.add('hidden');
+  openModal('deleteModal');
+}
+
+function openDeleteSavedModal(id, name) {
+  state.deleteKind = 'saved';
+  state.deleteSavedId = id;
+  state.deleteSlug = null;
+  $('deleteTitle').textContent = 'Saved script delete karein?';
+  $('deleteMessage').textContent = `"${name}" saved script permanently delete ho jayegi.`;
   $('deleteError').textContent = '';
   $('deleteError').classList.add('hidden');
   openModal('deleteModal');
@@ -681,13 +756,13 @@ function openDeleteModal(slug, displayName) {
 function closeDeleteModal() {
   closeModal('deleteModal');
   state.deleteSlug = null;
+  state.deleteSavedId = null;
+  state.deleteKind = 'template';
   $('deleteError').textContent = '';
   $('deleteError').classList.add('hidden');
 }
 
 async function handleDeleteConfirm() {
-  const slug = state.deleteSlug;
-  if (!slug) return;
   const btn = $('deleteConfirmBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
@@ -696,17 +771,34 @@ async function handleDeleteConfirm() {
   errEl.textContent = '';
   errEl.classList.add('hidden');
   try {
-    await apiJson(`/api/templates/${encodeURIComponent(slug)}`, { method: 'DELETE' });
-    closeDeleteModal();
-    await loadBootstrap();
-    showToast('Template delete ho gaya 🗑️');
+    if (state.deleteKind === 'saved') {
+      const id = state.deleteSavedId;
+      if (!id) return;
+      await apiJson(`/api/saved-scripts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      closeDeleteModal();
+      const wasOpenDetail = Boolean(state.savedDetailRecord && state.savedDetailRecord.id === id);
+      if (wasOpenDetail) {
+        state.savedDetailRecord = null;
+        showSavedListView();
+      }
+      await loadSavedScripts();
+      if (wasOpenDetail) showSavedListView();
+      showToast('Saved script delete ho gayi 🗑️');
+    } else {
+      const slug = state.deleteSlug;
+      if (!slug) return;
+      await apiJson(`/api/templates/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+      closeDeleteModal();
+      await loadBootstrap();
+      showToast('Template delete ho gaya 🗑️');
+    }
   } catch (err) {
-    if (err.status === 401) {
+    if (err && err.status === 401) {
       closeDeleteModal();
       await handleSessionExpired();
       return;
     }
-    errEl.textContent = err.message || 'Delete nahi ho paya';
+    errEl.textContent = (err && err.message) || 'Delete nahi ho paya';
     errEl.classList.remove('hidden');
   } finally {
     btn.disabled = false;
@@ -771,6 +863,17 @@ async function openTemplateForm(templateId) {
         ${optional.length ? `<span class="pill">${optional.length} optional</span>` : ''}
         <span class="pill pill-green">${(tpl.contentFiles || []).length} files generate hongi</span>
       </div>`;
+
+    const varsBox = $('templateVariables');
+    if (tpl.variables && tpl.variables.length) {
+      varsBox.innerHTML = variablesBoxHtml(tpl.variables);
+      varsBox.classList.remove('hidden');
+    } else {
+      varsBox.innerHTML = '';
+      varsBox.classList.add('hidden');
+    }
+    const singleSaveNameInput = $('singleSaveName');
+    if (singleSaveNameInput) singleSaveNameInput.value = '';
 
     $('templateRequiredFields').innerHTML = required.map((f) => fieldHtml(f, 's')).join('');
     const optionalWrap = $('templateOptionalWrap');
@@ -838,10 +941,16 @@ function setHomeMode(mode) {
   });
   $('galleryPanel').classList.toggle('hidden', mode !== 'gallery');
   $('allPanel').classList.toggle('hidden', mode !== 'all');
+  $('savedPanel').classList.toggle('hidden', mode !== 'saved');
   if (mode === 'all') {
     renderAllForm();
+    renderAllVariables();
     syncFormInputs($('allForm'));
     updateAllValidation();
+  }
+  if (mode === 'saved') {
+    showSavedListView();
+    loadSavedScripts();
   }
 }
 
@@ -920,7 +1029,9 @@ function renderSingleResultArea() {
         <div>
           <h2>✅ Script ready hai!</h2>
           <p class="result-meta">
-            ${esc(result.displayName)} · ZIP folder: <code>${esc(result.folderName)}/</code> · ${result.files.length} files
+            ${esc(result.displayName)} · ZIP folder: <code>${esc(result.folderName)}/</code> · ${result.files.length} files${
+              result.saved ? ` · Saved: <strong>${esc(result.saved.name)}</strong>` : ''
+            }
           </p>
         </div>
         <div class="result-actions">
@@ -928,6 +1039,7 @@ function renderSingleResultArea() {
           <button type="button" class="btn btn-primary" id="singleZipBtn">⬇️ Download ZIP</button>
         </div>
       </div>
+      ${variablesBoxHtml(result.variables)}
       ${warningsHtml(result.warnings)}
       <div class="tabs-scroll" role="tablist">
         ${fileTabsHtml(result.files, state.singleActiveFile)}
@@ -1024,13 +1136,16 @@ function renderAllResult() {
           <h2>✅ Sabhi scripts ready hain!</h2>
           <p class="result-meta">
             ${result.templates.length} templates · ZIP folder: <code>${esc(result.folderName)}/</code> · total
-            ${result.templates.reduce((sum, t) => sum + t.files.length, 0)} files
+            ${result.templates.reduce((sum, t) => sum + t.files.length, 0)} files${
+              result.saved ? ` · Saved: <strong>${esc(result.saved.name)}</strong>` : ''
+            }
           </p>
         </div>
         <div class="result-actions">
           <button type="button" class="btn btn-primary" id="allZipBtn">⬇️ Download All ZIP</button>
         </div>
       </div>
+      ${variablesBoxHtml(result.variables)}
       ${warningsHtml(result.warnings)}
       <div class="all-cards">${cardsHtml}</div>
     </div>`;
@@ -1133,17 +1248,20 @@ async function handleSingleGenerate(event) {
   showGlobalError('');
   try {
     const values = currentValues();
+    const saveNameInput = $('singleSaveName');
+    const saveName = saveNameInput ? saveNameInput.value.trim() : '';
     const result = await apiJson('/api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ templateId: state.selectedTemplate.id, values }),
+      body: JSON.stringify({ templateId: state.selectedTemplate.id, values, saveName }),
     });
     state.singleResult = result;
     state.singleValuesUsed = values;
     state.singleActiveFile = 0;
+    if (saveNameInput) saveNameInput.value = '';
     renderSingleResultArea();
     $('templateResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    showToast('Script ready ho gayi ✅');
+    showToast(result.saved ? `Script ready · Saved ✅ (${result.saved.name})` : 'Script ready ho gayi ✅');
   } catch (err) {
     if (err.data && err.data.missing) {
       showGlobalError(`Required fields baaki hain: ${err.data.missing.join(', ')}`);
@@ -1171,10 +1289,12 @@ async function handleAllGenerate(event) {
   showGlobalError('');
   try {
     const values = currentValues();
+    const saveNameInput = $('allSaveName');
+    const saveName = saveNameInput ? saveNameInput.value.trim() : '';
     const result = await apiJson('/api/generate-all', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ values }),
+      body: JSON.stringify({ values, saveName }),
     });
     state.allResult = result;
     state.allValuesUsed = values;
@@ -1183,9 +1303,10 @@ async function handleAllGenerate(event) {
       state.allFileIndex[tpl.templateId] = 0;
     });
     state.allExpanded = new Set(result.templates.length ? [result.templates[0].templateId] : []);
+    if (saveNameInput) saveNameInput.value = '';
     renderAllResult();
     $('allResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    showToast('Sabhi scripts ready ho gayi ✅');
+    showToast(result.saved ? `Sabhi scripts ready · Saved ✅ (${result.saved.name})` : 'Sabhi scripts ready ho gayi ✅');
   } catch (err) {
     if (err.data && err.data.missing) {
       showGlobalError(`Required fields baaki hain: ${err.data.missing.join(', ')}`);
@@ -1319,6 +1440,340 @@ async function downloadTemplateZip(tpl, btn) {
   }
 }
 
+/* ---------------- Saved Scripts ---------------- */
+
+function showSavedListView() {
+  $('savedListView').classList.remove('hidden');
+  $('savedDetailView').classList.add('hidden');
+}
+
+function showSavedDetailView() {
+  $('savedListView').classList.add('hidden');
+  $('savedDetailView').classList.remove('hidden');
+}
+
+async function loadSavedScripts() {
+  try {
+    const data = await apiJson('/api/saved-scripts');
+    state.savedScripts = data.scripts || [];
+    renderSavedList();
+  } catch (err) {
+    $('savedList').innerHTML = `<div class="saved-empty">Saved scripts load nahi hui: ${esc(err.message)}</div>`;
+  }
+}
+
+function renderSavedList() {
+  const list = $('savedList');
+  const q = state.savedQuery.trim().toLowerCase();
+  const items = state.savedScripts.filter((s) => !q || String(s.name || '').toLowerCase().includes(q));
+
+  if (!state.savedScripts.length) {
+    list.innerHTML =
+      '<div class="saved-empty">Abhi koi script saved nahi hai. Koi template kholo aur "Script Ready karo" dabao — result yahan save ho jayega.</div>';
+    return;
+  }
+  if (!items.length) {
+    list.innerHTML = `<div class="saved-empty">"${esc(state.savedQuery.trim())}" naam se koi saved script nahi mili.</div>`;
+    return;
+  }
+
+  list.innerHTML = items
+    .map((s) => {
+      const tplNames = (s.templates || []).map((t) => t.displayName).join(', ');
+      const tplLabel = s.mode === 'all' ? `All Scripts · ${s.templateCount} templates (${tplNames})` : tplNames || 'Script';
+      return `
+        <div class="saved-item" data-saved-id="${esc(s.id)}">
+          <div class="saved-item-main">
+            <h3 class="saved-item-name">${esc(s.name)}</h3>
+            <p class="saved-item-meta">
+              ${esc(tplLabel)}${s.schoolName ? ` · School: ${esc(s.schoolName)}` : ''} · ${esc(formatSavedDate(s.createdAt))} · ${s.fileCount || 0} files
+            </p>
+          </div>
+          <div class="saved-item-actions">
+            <button type="button" class="btn btn-sm btn-primary" data-saved-action="open" data-saved-id="${esc(s.id)}">👁️ Open</button>
+            <button type="button" class="btn btn-sm" data-saved-action="zip" data-saved-id="${esc(s.id)}">⬇️ Download ZIP</button>
+            <button type="button" class="btn btn-sm btn-danger-soft" data-saved-action="delete" data-saved-id="${esc(s.id)}">🗑️ Delete</button>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  list.querySelectorAll('[data-saved-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.savedId;
+      const rec = state.savedScripts.find((s) => s.id === id);
+      if (btn.dataset.savedAction === 'open') openSavedScript(id);
+      else if (btn.dataset.savedAction === 'zip') downloadSavedZip(id, null, btn);
+      else if (btn.dataset.savedAction === 'delete') openDeleteSavedModal(id, rec ? rec.name : id);
+    });
+  });
+}
+
+async function openSavedScript(id) {
+  showGlobalError('');
+  try {
+    const data = await apiJson(`/api/saved-scripts/${encodeURIComponent(id)}`);
+    const record = data.script;
+    state.savedDetailRecord = record;
+    state.savedDetailFileIndex = 0;
+    state.savedAllFileIndex = {};
+    const tpls = (record.result && record.result.templates) || [];
+    state.savedAllExpanded = new Set(tpls.length ? [tpls[0].templateId] : []);
+    renderSavedDetail();
+    showSavedDetailView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) {
+    showGlobalError(`Saved script open nahi hui: ${err.message}`);
+  }
+}
+
+function getSavedAllFile(tpl) {
+  const idx = state.savedAllFileIndex[tpl.templateId] || 0;
+  return (tpl.files || [])[idx] || (tpl.files || [])[0] || { name: '', content: '', lines: 0 };
+}
+
+function savedDetailHeadHtml(record) {
+  const result = record.result || {};
+  const tplNames = (record.templates || []).map((t) => t.displayName).join(', ');
+  const metaLabel =
+    record.mode === 'all'
+      ? `All Scripts · ${(record.templates || []).length} templates`
+      : tplNames || 'Script';
+  return `
+    <div class="result-head">
+      <div>
+        <h2>💾 ${esc(record.name)}</h2>
+        <p class="result-meta">
+          ${esc(metaLabel)} · Saved: ${esc(formatSavedDate(record.createdAt))}${
+            record.schoolName ? ` · School: ${esc(record.schoolName)}` : ''
+          }
+        </p>
+      </div>
+      <div class="result-actions">
+        <button type="button" class="btn btn-primary" id="savedZipBtn">⬇️ Download ZIP</button>
+        <button type="button" class="btn btn-danger-soft" id="savedDeleteBtn">🗑️ Delete</button>
+      </div>
+    </div>
+    ${variablesBoxHtml(result.variables)}`;
+}
+
+function renderSavedDetail() {
+  const record = state.savedDetailRecord;
+  const container = $('savedDetail');
+  if (!record) {
+    container.innerHTML = '';
+    return;
+  }
+  const result = record.result || {};
+
+  if (record.mode === 'single') {
+    const files = result.files || [];
+    if (!files.length) {
+      container.innerHTML = '<div class="result-panel"><div class="saved-empty">Is saved script me koi file nahi hai.</div></div>';
+      return;
+    }
+    if (state.savedDetailFileIndex >= files.length) state.savedDetailFileIndex = 0;
+    const file = files[state.savedDetailFileIndex];
+    const intro = isIntroFile(file);
+    const previewHtml = intro
+      ? introBoxesHtml(file)
+      : `<div class="preview-toolbar">
+          <span class="preview-filename">${esc(file.name)} · ${file.lines} lines</span>
+          <div class="preview-actions">
+            <button type="button" class="btn btn-sm" id="savedFileCopyBtn">📋 Copy karo</button>
+          </div>
+        </div>
+        <pre class="preview-box" id="savedPreview"></pre>`;
+
+    container.innerHTML = `
+      <div class="result-panel">
+        ${savedDetailHeadHtml(record)}
+        ${result.warnings && result.warnings.length ? warningsHtml(result.warnings) : ''}
+        <div class="tabs-scroll" role="tablist">
+          ${fileTabsHtml(files, state.savedDetailFileIndex)}
+        </div>
+        ${previewHtml}
+        <div class="saved-detail-actions">
+          <button type="button" class="btn btn-sm" id="savedActiveFileDownloadBtn">⬇️ Download ${esc(file.name)}</button>
+        </div>
+      </div>`;
+
+    if (!intro) {
+      $('savedPreview').textContent = file.content;
+      $('savedFileCopyBtn').addEventListener('click', () => copyText(file.content));
+    } else {
+      container.querySelectorAll('[data-copy-intro]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.copyIntro;
+          copyText((file.introMessages && file.introMessages[key]) || '');
+        });
+      });
+    }
+    container.querySelectorAll('[data-file-index]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.savedDetailFileIndex = Number(tab.dataset.fileIndex);
+        renderSavedDetail();
+      });
+    });
+    $('savedActiveFileDownloadBtn').addEventListener('click', () => downloadTextFile(file.name, file.content));
+    $('savedZipBtn').addEventListener('click', () => downloadSavedZip(record.id, null));
+    $('savedDeleteBtn').addEventListener('click', () => openDeleteSavedModal(record.id, record.name));
+    return;
+  }
+
+  // All Scripts saved record
+  const templates = result.templates || [];
+  const cardsHtml = templates
+    .map((tpl, idx) => {
+      const expanded = state.savedAllExpanded.has(tpl.templateId);
+      const file = getSavedAllFile(tpl);
+      const activeIdx = Math.max(0, (tpl.files || []).indexOf(file));
+      const intro = isIntroFile(file);
+      const bodyHtml = expanded
+        ? `<div class="tpl-card-body">
+            <div class="tabs-scroll" role="tablist">
+              ${fileTabsHtml(tpl.files || [], activeIdx)}
+            </div>
+            ${
+              intro
+                ? introBoxesHtml(file, idx)
+                : `<div class="preview-toolbar">
+                    <span class="preview-filename">${esc(tpl.templateName)}/${esc(file.name)} · ${file.lines} lines</span>
+                    <div class="preview-actions">
+                      <button type="button" class="btn btn-sm" data-saved-copy-normal="${idx}">📋 Copy karo</button>
+                    </div>
+                  </div>
+                  <pre class="preview-box" data-saved-preview="${idx}"></pre>`
+            }
+          </div>`
+        : '';
+      return `
+        <div class="tpl-result-card ${expanded ? 'open' : ''}" data-saved-card="${idx}">
+          <div class="tpl-card-head">
+            <button type="button" class="tpl-card-toggle" data-saved-toggle-card="${idx}" aria-expanded="${expanded ? 'true' : 'false'}">
+              <span class="chevron" aria-hidden="true">${expanded ? '▾' : '▸'}</span>
+              <span class="tpl-card-title">${esc(tpl.displayName)}</span>
+              <span class="pill">${(tpl.files || []).length} files</span>
+            </button>
+            <div class="tpl-card-actions">
+              <button type="button" class="btn btn-sm" data-saved-download-active="${idx}">⬇️ Download .md</button>
+              <button type="button" class="btn btn-sm btn-primary" data-saved-zip-card="${idx}">⬇️ Download ZIP</button>
+            </div>
+          </div>
+          ${bodyHtml}
+        </div>`;
+    })
+    .join('');
+
+  container.innerHTML = `
+    <div class="result-panel">
+      ${savedDetailHeadHtml(record)}
+      ${result.warnings && result.warnings.length ? warningsHtml(result.warnings) : ''}
+      <div class="all-cards">${cardsHtml}</div>
+    </div>`;
+
+  container.querySelectorAll('pre[data-saved-preview]').forEach((pre) => {
+    const idx = Number(pre.dataset.savedPreview);
+    const tpl = templates[idx];
+    if (tpl) pre.textContent = getSavedAllFile(tpl).content;
+  });
+
+  container.querySelectorAll('[data-saved-toggle-card]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = templates[Number(btn.dataset.savedToggleCard)];
+      if (!tpl) return;
+      if (state.savedAllExpanded.has(tpl.templateId)) state.savedAllExpanded.delete(tpl.templateId);
+      else state.savedAllExpanded.add(tpl.templateId);
+      renderSavedDetail();
+    });
+  });
+
+  container.querySelectorAll('[data-saved-card]').forEach((cardEl) => {
+    const idx = Number(cardEl.dataset.savedCard);
+    const tpl = templates[idx];
+    if (!tpl) return;
+    cardEl.querySelectorAll('[data-file-index]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.savedAllFileIndex[tpl.templateId] = Number(tab.dataset.fileIndex);
+        renderSavedDetail();
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-saved-copy-normal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = templates[Number(btn.dataset.savedCopyNormal)];
+      if (tpl) copyText(getSavedAllFile(tpl).content);
+    });
+  });
+
+  container.querySelectorAll('[data-copy-intro]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = templates[Number(btn.dataset.cardIndex)];
+      if (!tpl) return;
+      const file = getSavedAllFile(tpl);
+      const key = btn.dataset.copyIntro;
+      copyText((file.introMessages && file.introMessages[key]) || '');
+    });
+  });
+
+  container.querySelectorAll('[data-saved-download-active]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = templates[Number(btn.dataset.savedDownloadActive)];
+      if (!tpl) return;
+      const file = getSavedAllFile(tpl);
+      downloadTextFile(file.name, file.content);
+    });
+  });
+
+  container.querySelectorAll('[data-saved-zip-card]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = templates[Number(btn.dataset.savedZipCard)];
+      if (tpl) downloadSavedZip(record.id, tpl.templateName, btn);
+    });
+  });
+
+  $('savedZipBtn').addEventListener('click', () => downloadSavedZip(record.id, null));
+  $('savedDeleteBtn').addEventListener('click', () => openDeleteSavedModal(record.id, record.name));
+}
+
+async function downloadSavedZip(id, templateName, btn) {
+  const targetBtn = btn || $('savedZipBtn');
+  const originalText = targetBtn ? targetBtn.textContent : '';
+  if (targetBtn) {
+    targetBtn.disabled = true;
+    targetBtn.textContent = '⏳ ZIP…';
+  }
+  try {
+    const url =
+      `/api/saved-scripts/${encodeURIComponent(id)}/zip` +
+      (templateName ? `?template=${encodeURIComponent(templateName)}` : '');
+    const res = await fetch(url);
+    if (!res.ok) {
+      let message = `ZIP fail (${res.status})`;
+      try {
+        const data = await res.json();
+        if (data && data.error) message = data.error;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(message);
+    }
+    const blob = await res.blob();
+    const fallback = templateName ? `${templateName}.zip` : 'saved-script.zip';
+    const filename = filenameFromDisposition(res.headers.get('Content-Disposition'), fallback);
+    triggerDownload(blob, filename);
+    showToast('ZIP download ho gaya ✅');
+  } catch (err) {
+    showGlobalError(`ZIP download nahi hua: ${err.message}`);
+  } finally {
+    if (targetBtn) {
+      targetBtn.disabled = false;
+      targetBtn.textContent = originalText;
+    }
+  }
+}
+
 /* ---------------- Bootstrap ---------------- */
 
 async function loadBootstrap() {
@@ -1327,8 +1782,10 @@ async function loadBootstrap() {
     const data = await apiJson('/api/templates');
     state.templates = data.templates || [];
     state.allFields = (data.all && data.all.fields) || [];
+    state.allVariables = (data.all && data.all.variables) || [];
     state.allFieldsRendered = false;
     renderGallery();
+    renderAllVariables();
     if (state.allFields.length) {
       // If all panel already visible, re-render fields
       if (!$('allPanel').classList.contains('hidden')) renderAllForm();
@@ -1357,6 +1814,42 @@ function init() {
     await loadBootstrap();
     if (state.homeMode === 'all') renderAllForm();
     showToast('Templates refresh ho gaye');
+  });
+
+  // Saved Scripts
+  $('refreshSavedBtn').addEventListener('click', async () => {
+    await loadSavedScripts();
+    showSavedListView();
+    showToast('Saved scripts refresh ho gayi');
+  });
+  $('savedSearchInput').addEventListener('input', () => {
+    state.savedQuery = $('savedSearchInput').value;
+    renderSavedList();
+  });
+  $('savedBackBtn').addEventListener('click', async () => {
+    state.savedDetailRecord = null;
+    showSavedListView();
+    await loadSavedScripts();
+  });
+
+  // Variable copy buttons (shared across forms/results/saved previews)
+  document.addEventListener('click', (event) => {
+    const copyOne = event.target.closest('[data-copy-variable]');
+    if (copyOne) {
+      event.preventDefault();
+      copyText(copyOne.dataset.copyVariable);
+      return;
+    }
+    const copyAll = event.target.closest('[data-copy-all-variables]');
+    if (copyAll) {
+      event.preventDefault();
+      const box = copyAll.closest('.variables-box');
+      if (!box) return;
+      const names = Array.from(box.querySelectorAll('.variable-name'))
+        .map((el) => el.textContent.trim())
+        .filter(Boolean);
+      copyText(names.join('\n'));
+    }
   });
 
   // Operator controls

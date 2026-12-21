@@ -31,6 +31,9 @@
         <button type="button" class="mode-tab" data-mode="all" role="tab" aria-selected="false">
           ✨ Sabhi Scripts ek saath
         </button>
+        <button type="button" class="mode-tab" data-mode="saved" role="tab" aria-selected="false">
+          💾 Saved Scripts
+        </button>
       </div>
 
       <div id="galleryPanel" class="panel">
@@ -57,8 +60,14 @@
           </div>
         </div>
 
+        <div id="allVariables"></div>
+
         <form id="allForm" autocomplete="off" novalidate>
           <div id="allFields" class="fields-grid"></div>
+          <div class="save-name-row">
+            <label for="allSaveName">Script ka naam (optional)</label>
+            <input id="allSaveName" type="text" maxlength="120" placeholder="Default: school name" autocomplete="off" />
+          </div>
           <div class="form-footer">
             <div id="allValidation" class="validation-msg" aria-live="polite"></div>
             <button type="submit" id="allGenerateBtn" class="btn btn-primary btn-lg" disabled>
@@ -69,6 +78,28 @@
 
         <div id="allResult" class="result-wrap hidden"></div>
       </div>
+
+      <div id="savedPanel" class="panel hidden">
+        <div class="section-head">
+          <div>
+            <h2>Saved Scripts</h2>
+            <p class="muted">Generate ki hui scripts yahan saved rehti hain.</p>
+          </div>
+          <button type="button" id="refreshSavedBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+        </div>
+
+        <div id="savedListView">
+          <div class="saved-search-row">
+            <input id="savedSearchInput" type="search" placeholder="Script ke naam se search karo…" autocomplete="off" aria-label="Saved scripts search karo" />
+          </div>
+          <div id="savedList" class="saved-list" aria-live="polite"></div>
+        </div>
+
+        <div id="savedDetailView" class="hidden">
+          <button type="button" id="savedBackBtn" class="btn btn-ghost btn-sm back-btn">← Saved Scripts</button>
+          <div id="savedDetail"></div>
+        </div>
+      </div>
     </section>
 
     <!-- Single template form view -->
@@ -76,6 +107,8 @@
       <button type="button" id="backToGalleryBtn" class="btn btn-ghost btn-sm back-btn">← Sabhi templates</button>
 
       <div id="templateHeader" class="panel template-hero"></div>
+
+      <div id="templateVariables"></div>
 
       <div class="panel">
         <h2 class="panel-title">Details bharo</h2>
@@ -88,6 +121,10 @@
             <h3 class="sub-title">Optional / extra fields</h3>
             <p class="muted small">Ye client_data me hain par is template ki content me use nahi hote — chahe to bhar do, zaroori nahi.</p>
             <div id="templateOptionalFields" class="fields-grid"></div>
+          </div>
+          <div class="save-name-row">
+            <label for="singleSaveName">Script ka naam (optional)</label>
+            <input id="singleSaveName" type="text" maxlength="120" placeholder="Default: school name" autocomplete="off" />
           </div>
           <div class="form-footer">
             <div id="templateValidation" class="validation-msg" aria-live="polite"></div>

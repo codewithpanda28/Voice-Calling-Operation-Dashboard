@@ -17,6 +17,7 @@ __pycache__/
 
 # data / uploads / audio / transcripts / DB
 data/
+saved_scripts/
 uploads/
 recordings/
 transcripts/

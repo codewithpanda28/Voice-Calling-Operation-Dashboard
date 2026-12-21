@@ -7,6 +7,7 @@ const path = require('path');
 const { URL } = require('url');
 
 const templatesLib = require('./lib/templates');
+const savedLib = require('./lib/saved');
 const { buildZip } = require('./lib/zip');
 
 function loadLocalEnv() {
@@ -386,6 +387,76 @@ async function handleApi(req, res, url) {
     }
   }
 
+  /* ---- Saved scripts (auto-saved generations, persisted on disk) ---- */
+  if (req.method === 'GET' && pathname === '/api/saved-scripts') {
+    const q = url.searchParams.get('q') || '';
+    try {
+      return sendJson(res, 200, { scripts: savedLib.listSavedScripts(q) });
+    } catch (err) {
+      return sendError(res, err.code === 'INVALID_ID' ? 400 : 500, err.message || 'Saved scripts load nahi hui');
+    }
+  }
+
+  const savedZipMatch = pathname.match(/^\/api\/saved-scripts\/([^/]+)\/zip$/);
+  if (req.method === 'GET' && savedZipMatch) {
+    const id = decodeUrlSegment(savedZipMatch[1]);
+    if (id === null) return sendError(res, 400, 'Invalid saved script id');
+    try {
+      const record = savedLib.getSavedScript(id);
+      const templateFilter = url.searchParams.get('template') || '';
+      const built = savedLib.buildSavedZipEntries(record, templateFilter);
+      if (!built) return sendError(res, 404, 'Template record me nahi mila');
+      const zip = buildZip(built.entries);
+      const folder = (record.result && record.result.folderName) || 'school';
+      let filename;
+      if (record.mode === 'single') {
+        filename = `${folder}-${(record.result && record.result.templateName) || 'script'}.zip`;
+      } else if (templateFilter) {
+        filename = `${folder}-${built.templateName || templateFilter}.zip`;
+      } else {
+        filename = `${folder}-all-scripts.zip`;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${filename.replace(/"/g, '')}"`,
+        'Content-Length': zip.length,
+        'Cache-Control': 'no-store',
+      });
+      return res.end(zip);
+    } catch (err) {
+      if (err.code === 'INVALID_ID') return sendError(res, 400, err.message);
+      if (err.code === 'NOT_FOUND') return sendError(res, 404, err.message);
+      return sendError(res, 400, err.message || 'ZIP download nahi hua');
+    }
+  }
+
+  const savedItemMatch = pathname.match(/^\/api\/saved-scripts\/([^/]+)$/);
+  if (req.method === 'GET' && savedItemMatch) {
+    const id = decodeUrlSegment(savedItemMatch[1]);
+    if (id === null) return sendError(res, 400, 'Invalid saved script id');
+    try {
+      const record = savedLib.getSavedScript(id);
+      return sendJson(res, 200, { script: record });
+    } catch (err) {
+      if (err.code === 'INVALID_ID') return sendError(res, 400, err.message);
+      if (err.code === 'NOT_FOUND') return sendError(res, 404, err.message);
+      return sendError(res, 400, err.message || 'Saved script load nahi hui');
+    }
+  }
+
+  if (req.method === 'DELETE' && savedItemMatch) {
+    const id = decodeUrlSegment(savedItemMatch[1]);
+    if (id === null) return sendError(res, 400, 'Invalid saved script id');
+    try {
+      const result = savedLib.deleteSavedScript(id);
+      return sendJson(res, 200, { ok: true, deleted: result.id });
+    } catch (err) {
+      if (err.code === 'INVALID_ID') return sendError(res, 400, err.message);
+      if (err.code === 'NOT_FOUND') return sendError(res, 404, err.message);
+      return sendError(res, 400, err.message || 'Saved script delete nahi hui');
+    }
+  }
+
   /* ---- Public template / generation APIs ---- */
   if (req.method === 'GET' && pathname === '/api/templates') {
     const templates = templatesLib.listTemplatesSummary();
@@ -395,6 +466,7 @@ async function handleApi(req, res, url) {
       all: {
         fieldCount: allMeta.fields.length,
         fields: allMeta.fields,
+        variables: allMeta.variables,
         templateCount: templates.length,
       },
     });
@@ -405,6 +477,7 @@ async function handleApi(req, res, url) {
     const meta = templatesLib.getAllScriptsMeta(allTemplates);
     return sendJson(res, 200, {
       fields: meta.fields,
+      variables: meta.variables,
       templates: allTemplates.map((tpl) => ({
         id: tpl.id,
         name: tpl.name,
@@ -435,6 +508,7 @@ async function handleApi(req, res, url) {
             output: f.name.replace(/\.template\.md$/, '.md'),
           })),
           usedTokens: tpl.usedTokens,
+          variables: tpl.variables,
           fields: tpl.fields.map((f) => ({
             token: f.token,
             label: f.label,
@@ -474,7 +548,24 @@ async function handleApi(req, res, url) {
           });
           return res.end(zip);
         }
-        return sendJson(res, 200, result);
+        let saved = null;
+        let saveError = null;
+        try {
+          saved = savedLib.saveGeneratedScript({
+            name: body.saveName !== undefined ? body.saveName : body.scriptName,
+            values,
+            result,
+            mode: 'all',
+          });
+        } catch (saveErr) {
+          saveError = saveErr.message || 'Save nahi hua';
+          console.error('[saved-script error]', saveError);
+        }
+        return sendJson(res, 200, {
+          ...result,
+          ...(saved ? { saved } : {}),
+          ...(saveError ? { saveError } : {}),
+        });
       }
 
       const templateId = body.templateId;
@@ -499,7 +590,24 @@ async function handleApi(req, res, url) {
         });
         return res.end(zip);
       }
-      return sendJson(res, 200, result);
+      let saved = null;
+      let saveError = null;
+      try {
+        saved = savedLib.saveGeneratedScript({
+          name: body.saveName !== undefined ? body.saveName : body.scriptName,
+          values,
+          result,
+          mode: 'single',
+        });
+      } catch (saveErr) {
+        saveError = saveErr.message || 'Save nahi hua';
+        console.error('[saved-script error]', saveError);
+      }
+      return sendJson(res, 200, {
+        ...result,
+        ...(saved ? { saved } : {}),
+        ...(saveError ? { saveError } : {}),
+      });
     } catch (err) {
       if (err.code === 'MISSING_FIELDS') {
         return sendError(res, 400, 'Kuch required fields khaali hain', {
