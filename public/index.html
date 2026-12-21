@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>School Script Templates</title>
+  <meta name="description" content="School templates gallery aur script generator — template choose karo, details bharo, script ready karo." />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">SP</div>
+      <div class="brand-text">
+        <h1>School Script Templates</h1>
+        <p>Template choose karo → details bharo → script ready karo</p>
+      </div>
+    </div>
+    <button type="button" id="themeToggle" class="btn btn-ghost btn-sm" aria-label="Theme badlo">🌙 Dark mode</button>
+  </header>
+
+  <main class="container">
+    <div id="globalError" class="alert alert-error hidden" role="alert"></div>
+
+    <!-- Gallery / All scripts mode -->
+    <section id="viewHome" class="view">
+      <div class="mode-tabs" role="tablist" aria-label="Mode">
+        <button type="button" class="mode-tab active" data-mode="gallery" role="tab" aria-selected="true">
+          📄 Templates
+        </button>
+        <button type="button" class="mode-tab" data-mode="all" role="tab" aria-selected="false">
+          ✨ Sabhi Scripts ek saath
+        </button>
+      </div>
+
+      <div id="galleryPanel" class="panel">
+        <div class="section-head">
+          <div>
+            <h2>School Templates</h2>
+            <p id="gallerySubtitle" class="muted">Templates load ho rahe hain…</p>
+          </div>
+          <button type="button" id="refreshGalleryBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+        </div>
+        <div id="templateGrid" class="grid" aria-live="polite"></div>
+      </div>
+
+      <div id="allPanel" class="panel hidden">
+        <div class="section-head">
+          <div>
+            <h2>Sabhi Scripts ek saath</h2>
+            <p class="muted">Ek hi form bharo — sabhi templates ki scripts ek saath ready ho jayengi. Common fields sirf ek baar bharne hain.</p>
+          </div>
+        </div>
+
+        <form id="allForm" autocomplete="off" novalidate>
+          <div id="allFields" class="fields-grid"></div>
+          <div class="form-footer">
+            <div id="allValidation" class="validation-msg" aria-live="polite"></div>
+            <button type="submit" id="allGenerateBtn" class="btn btn-primary btn-lg" disabled>
+              ✨ Sabhi Scripts banao
+            </button>
+          </div>
+        </form>
+
+        <div id="allResult" class="result-wrap hidden"></div>
+      </div>
+    </section>
+
+    <!-- Single template form view -->
+    <section id="viewTemplate" class="view hidden">
+      <button type="button" id="backToGalleryBtn" class="btn btn-ghost btn-sm back-btn">← Sabhi templates</button>
+
+      <div id="templateHeader" class="panel template-hero"></div>
+
+      <div class="panel">
+        <h2 class="panel-title">Details bharo</h2>
+        <p class="muted small" id="templateFormHint">
+          * wale fields zaroori hain. Jo field template me use hota hai wahi required hai.
+        </p>
+        <form id="templateForm" autocomplete="off" novalidate>
+          <div id="templateRequiredFields" class="fields-grid"></div>
+          <div id="templateOptionalWrap" class="optional-wrap hidden">
+            <h3 class="sub-title">Optional / extra fields</h3>
+            <p class="muted small">Ye client_data me hain par is template ki content me use nahi hote — chahe to bhar do, zaroori nahi.</p>
+            <div id="templateOptionalFields" class="fields-grid"></div>
+          </div>
+          <div class="form-footer">
+            <div id="templateValidation" class="validation-msg" aria-live="polite"></div>
+            <button type="submit" id="templateGenerateBtn" class="btn btn-primary btn-lg" disabled>
+              📝 Script Ready karo
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div id="templateResult" class="result-wrap hidden"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Sab data local server par process hota hai — koi external database nahi. Templates source: <code>templates/</code></p>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

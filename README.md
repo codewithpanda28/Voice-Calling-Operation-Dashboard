@@ -44,5 +44,34 @@ cp .env.example .env      # fill keys locally — NEVER commit .env
 - [x] Phase 1 spec (`docs/OPERATIONS_DASHBOARD_SPEC.md`)
 - [x] Phase 2 addendum (`docs/OPERATIONS_DASHBOARD_PHASE2_ADDENDUM.md`)
 - [x] Templates (6 school templates — fee, parent feedback, parent feedback overall, academics, admission, uniform)
+- [x] School Templates script page (templates gallery + single template form + "Sabhi Scripts ek saath" + preview/copy/download + ZIP)
 - [ ] Phase 1 code (dashboard + live DB sync + improve engine)
 - [ ] Phase 2 code (templates + AI help + test call + bots + PWA)
+
+## School Templates script page (run instructions)
+
+`templates/` folder hi single source of truth hai — page har request par wahi se templates,
+fields aur placeholders padhta hai (koi hardcoded template/placeholder list nahi). Naya template
+folder `templates/` me add karo (5 files ke saath), page refresh karo — card apne aap aa jayega.
+
+Zero dependencies (pure Node.js) — koi external DB/API key nahi chahiye. Sab kuch local server par.
+
+```bash
+cd Voice-Calling-Operation-Dashboard
+npm install
+npm run dev          # ya: npm start
+```
+
+- **URL:** [http://localhost:3000](http://localhost:3000) (port badalna ho to `PORT=4000 npm run dev`)
+- **Templates tab:** koi bhi card click karo → form fields `client_data.template.md` + content ke
+  extra placeholders se auto-banate hain → required fields bharo → **"Script Ready karo"**.
+- **Sabhi Scripts ek saath tab:** sabhi templates ke unique placeholders ka ek hi form (ek baar
+  bharo) → **"Sabhi Scripts banao"** → sabhi templates ki `script.md`, `intro.md`,
+  `knowledge_base.md`, `analysis.md` + `script_test.md` / `intro_test.md` ready.
+- Har file ka preview, line count, copy, `.md` download aur **ZIP download** (folder = school name
+  ka slug). `[CONFIRM]` / `[CONFIRM 1]` / `[CONFIRM 11]` markers form me nahi aate aur output me
+  waise hi rehte hain. Single-curly variables (`{customerName}` etc.) base files me untouched,
+  test copies me sample values se bhare hote hain.
+
+Files: `server.js` (HTTP server + API), `lib/templates.js` (scan/parse/generate),
+`lib/zip.js` (dependency-free ZIP writer), `public/` (`index.html`, `styles.css`, `app.js`).
