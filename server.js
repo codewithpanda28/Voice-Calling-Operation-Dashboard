@@ -406,6 +406,8 @@ async function handleApi(req, res, url) {
         id: added.id,
         name: added.name,
         shopDomain: added.shopDomain,
+        successCriteria: added.successCriteria || [],
+        ...(added.knowledgeBookId !== undefined ? { knowledgeBookId: added.knowledgeBookId } : {}),
         ...(added.warning ? { warning: added.warning } : {}),
         appUrl: String(process.env.CALLING_APP_URL || '').trim(),
       });
@@ -501,6 +503,8 @@ async function handleApi(req, res, url) {
         fieldCount: allMeta.fields.length,
         fields: allMeta.fields,
         variables: allMeta.variables,
+        requestFields: allMeta.requestFields,
+        confirmItems: allMeta.confirmItems,
         templateCount: templates.length,
       },
     });
@@ -512,6 +516,8 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       fields: meta.fields,
       variables: meta.variables,
+      requestFields: meta.requestFields,
+      confirmItems: meta.confirmItems,
       templates: allTemplates.map((tpl) => ({
         id: tpl.id,
         name: tpl.name,
@@ -543,6 +549,7 @@ async function handleApi(req, res, url) {
           })),
           usedTokens: tpl.usedTokens,
           variables: tpl.variables,
+          confirmItems: tpl.confirmItems,
           fields: tpl.fields.map((f) => ({
             token: f.token,
             label: f.label,

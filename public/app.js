@@ -21,6 +21,10 @@ const state = {
   deleteSavedId: null,
   voicePending: null,
   voiceSubmitting: false,
+  allRequestFields: [],
+  allConfirmItems: [],
+  choiceContext: null,
+  choiceMessage: '',
   allVariables: [],
   savedScripts: [],
   savedQuery: '',
@@ -209,6 +213,31 @@ function renderMarkdown(source) {
   }
 
   return out.join('\n');
+}
+
+function looksLikeMarkdown(text) {
+  const value = String(text == null ? '' : text);
+  return (
+    /^ {0,3}#{1,6} +\S/m.test(value) ||
+    /\*\*[^*\n]+\*\*/.test(value) ||
+    /^\s*```/m.test(value) ||
+    /^\s*>/m.test(value) ||
+    /^\s*\|?[^\s|][^\n]*\|[^\n]*\n\s*\|?\s*:?-{2,}/m.test(value)
+  );
+}
+
+function setPreviewContent(el, content) {
+  if (!el) return;
+  const text = String(content == null ? '' : content);
+  if (looksLikeMarkdown(text)) {
+    el.classList.add('markdown-body');
+    el.classList.remove('plain-preview');
+    el.innerHTML = renderMarkdown(text);
+  } else {
+    el.classList.remove('markdown-body');
+    el.classList.add('plain-preview');
+    el.textContent = text;
+  }
 }
 
 let toastTimer = null;
@@ -576,6 +605,134 @@ async function handleVoiceKeySubmit(event) {
   }
 }
 
+/* ---------------- Choice modal (form vs request client details) ---------------- */
+
+function buildDetailsRequestMessage({ title, fields, confirmItems, isAll }) {
+  const lines = [];
+  lines.push(
+    isAll
+      ? 'Naya client se sabhi scripts ke liye please ye details bhej dijiye:'
+      : 'Naya script banane ke liye please ye details bhej dijiye:'
+  );
+  lines.push('');
+  lines.push(
+    isAll
+      ? `Sabhi Scripts (${state.templates.length} templates) — ye details ek hi baar bhej dijiye:`
+      : `Template: ${title}`
+  );
+  lines.push('');
+  const list = (fields || []).filter((f) => f && f.token);
+  if (list.length) {
+    list.forEach((field, idx) => {
+      const example = exampleForField(field);
+      const optional = field.required === false ? ' (optional)' : '';
+      const tokenLabel = String(field.token).startsWith('[') ? field.token : `[${field.token}]`;
+      lines.push(`${idx + 1}. ${field.label}${optional}: ${tokenLabel} (jaise ${example})`);
+    });
+  } else {
+    lines.push('Fields load nahi hue — form khol kar details dekh lo.');
+  }
+  if (confirmItems && confirmItems.length) {
+    lines.push('');
+    lines.push('Ye bhi batana hai:');
+    confirmItems.forEach((item, idx) => {
+      lines.push(`${idx + 1}. ${item}`);
+    });
+  }
+  lines.push('');
+  lines.push('Thanks!');
+  return lines.join('\n');
+}
+
+function resetChoiceModalViews() {
+  $('choiceOptions').classList.remove('hidden');
+  $('choiceRequestView').classList.add('hidden');
+  $('choiceMessageBox').textContent = '';
+  $('choiceCopyBtn').disabled = false;
+  state.choiceMessage = '';
+}
+
+function openChoiceModal(title, subtitle) {
+  resetChoiceModalViews();
+  $('choiceTitle').textContent = title || 'Kya karna hai?';
+  $('choiceSubtitle').textContent = subtitle || '';
+  openModal('choiceModal');
+}
+
+function openTemplateChoiceModal(templateId) {
+  const tpl = state.templates.find((t) => t.id === templateId);
+  state.choiceContext = {
+    type: 'template',
+    id: templateId,
+    displayName: tpl ? tpl.displayName : templateId,
+  };
+  openChoiceModal('Kya karna hai?', `Template: ${state.choiceContext.displayName}`);
+}
+
+function openAllScriptsChoiceModal() {
+  state.choiceContext = { type: 'all', id: '', displayName: 'Sabhi Scripts ek saath' };
+  openChoiceModal('Kya karna hai?', 'Sabhi Scripts ek saath');
+}
+
+function closeChoiceModal() {
+  closeModal('choiceModal');
+  state.choiceContext = null;
+  state.choiceMessage = '';
+}
+
+function handleChoiceOpenForm() {
+  const ctx = state.choiceContext;
+  closeChoiceModal();
+  if (!ctx) return;
+  if (ctx.type === 'all') setHomeMode('all');
+  else openTemplateForm(ctx.id);
+}
+
+function handleChoiceBack() {
+  resetChoiceModalViews();
+}
+
+async function handleChoiceRequest() {
+  const ctx = state.choiceContext;
+  if (!ctx) return;
+  $('choiceOptions').classList.add('hidden');
+  $('choiceRequestView').classList.remove('hidden');
+  $('choiceMessageBox').textContent = 'Message ban raha hai…';
+  $('choiceCopyBtn').disabled = true;
+  state.choiceMessage = '';
+  try {
+    let fields;
+    let confirmItems;
+    let title;
+    if (ctx.type === 'all') {
+      fields = state.allRequestFields.length ? state.allRequestFields : state.allFields;
+      confirmItems = state.allConfirmItems || [];
+      title = 'Sabhi Scripts ek saath';
+    } else {
+      const data = await apiJson(`/api/templates/${encodeURIComponent(ctx.id)}`);
+      fields = data.template.fields || [];
+      confirmItems = data.template.confirmItems || [];
+      title = data.template.displayName || ctx.displayName;
+    }
+    const message = buildDetailsRequestMessage({
+      title,
+      fields,
+      confirmItems,
+      isAll: ctx.type === 'all',
+    });
+    state.choiceMessage = message;
+    $('choiceMessageBox').textContent = message;
+    $('choiceCopyBtn').disabled = false;
+  } catch (err) {
+    $('choiceMessageBox').textContent = `Message load nahi hua: ${err.message}`;
+  }
+}
+
+function handleChoiceCopy() {
+  if (!state.choiceMessage) return;
+  copyText(state.choiceMessage);
+}
+
 /* ---------------- Gallery ---------------- */
 
 function renderGallery() {
@@ -615,13 +772,13 @@ function renderGallery() {
   grid.querySelectorAll('.template-card').forEach((card) => {
     card.addEventListener('click', (event) => {
       if (event.target.closest('[data-card-action]')) return;
-      openTemplateForm(card.dataset.templateId);
+      openTemplateChoiceModal(card.dataset.templateId);
     });
     card.addEventListener('keydown', (event) => {
       if (event.target !== card) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        openTemplateForm(card.dataset.templateId);
+        openTemplateChoiceModal(card.dataset.templateId);
       }
     });
   });
@@ -1322,7 +1479,7 @@ function renderSingleResultArea() {
           <button type="button" class="btn btn-sm" id="singleCopyBtn">📋 Copy karo</button>
         </div>
       </div>
-      <div class="preview-box markdown-body" id="singlePreview"></div>`;
+      <div class="preview-box" id="singlePreview"></div>`;
 
   container.classList.remove('hidden');
   container.innerHTML = `
@@ -1353,7 +1510,7 @@ function renderSingleResultArea() {
     </div>`;
 
   if (!intro) {
-    $('singlePreview').innerHTML = renderMarkdown(file.content);
+    setPreviewContent($('singlePreview'), file.content);
     $('singleCopyBtn').addEventListener('click', () => copyText(file.content));
   } else {
     container.querySelectorAll('[data-copy-intro]').forEach((btn) => {
@@ -1416,7 +1573,7 @@ function renderAllResult() {
                       <button type="button" class="btn btn-sm" data-copy-normal="${idx}">📋 Copy karo</button>
                     </div>
                   </div>
-                  <div class="preview-box markdown-body" data-preview="${idx}"></div>`
+                  <div class="preview-box" data-preview="${idx}"></div>`
             }
           </div>`
         : '';
@@ -1468,7 +1625,7 @@ function renderAllResult() {
   container.querySelectorAll('[data-preview]').forEach((pre) => {
     const idx = Number(pre.dataset.preview);
     const tpl = result.templates[idx];
-    if (tpl) pre.innerHTML = renderMarkdown(getActiveAllFile(tpl).content);
+    if (tpl) setPreviewContent(pre, getActiveAllFile(tpl).content);
   });
 
   // Toggle card expand/collapse
@@ -1905,7 +2062,7 @@ function renderSavedDetail() {
             <button type="button" class="btn btn-sm" id="savedFileCopyBtn">📋 Copy karo</button>
           </div>
         </div>
-        <div class="preview-box markdown-body" id="savedPreview"></div>`;
+        <div class="preview-box" id="savedPreview"></div>`;
 
     container.innerHTML = `
       <div class="result-panel">
@@ -1921,7 +2078,7 @@ function renderSavedDetail() {
       </div>`;
 
     if (!intro) {
-      $('savedPreview').innerHTML = renderMarkdown(file.content);
+      setPreviewContent($('savedPreview'), file.content);
       $('savedFileCopyBtn').addEventListener('click', () => copyText(file.content));
     } else {
       container.querySelectorAll('[data-copy-intro]').forEach((btn) => {
@@ -1965,7 +2122,7 @@ function renderSavedDetail() {
                       <button type="button" class="btn btn-sm" data-saved-copy-normal="${idx}">📋 Copy karo</button>
                     </div>
                   </div>
-                  <div class="preview-box markdown-body" data-saved-preview="${idx}"></div>`
+                  <div class="preview-box" data-saved-preview="${idx}"></div>`
             }
           </div>`
         : '';
@@ -1997,7 +2154,7 @@ function renderSavedDetail() {
   container.querySelectorAll('[data-saved-preview]').forEach((pre) => {
     const idx = Number(pre.dataset.savedPreview);
     const tpl = templates[idx];
-    if (tpl) pre.innerHTML = renderMarkdown(getSavedAllFile(tpl).content);
+    if (tpl) setPreviewContent(pre, getSavedAllFile(tpl).content);
   });
 
   container.querySelectorAll('[data-saved-toggle-card]').forEach((btn) => {
@@ -2105,6 +2262,8 @@ async function loadBootstrap() {
     state.templates = data.templates || [];
     state.allFields = (data.all && data.all.fields) || [];
     state.allVariables = (data.all && data.all.variables) || [];
+    state.allRequestFields = (data.all && data.all.requestFields) || [];
+    state.allConfirmItems = (data.all && data.all.confirmItems) || [];
     state.allFieldsRendered = false;
     renderGallery();
     renderAllVariables();
@@ -2130,7 +2289,10 @@ function init() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
   document.querySelectorAll('.mode-tab').forEach((btn) => {
-    btn.addEventListener('click', () => setHomeMode(btn.dataset.mode));
+    btn.addEventListener('click', () => {
+      if (btn.dataset.mode === 'all') openAllScriptsChoiceModal();
+      else setHomeMode(btn.dataset.mode);
+    });
   });
   $('refreshGalleryBtn').addEventListener('click', async () => {
     await loadBootstrap();
@@ -2195,6 +2357,12 @@ function init() {
   $('voiceKeyForm').addEventListener('submit', handleVoiceKeySubmit);
   $('voiceKeyCancelBtn').addEventListener('click', closeVoiceKeyModal);
   $('voiceKeyCloseBtn').addEventListener('click', closeVoiceKeyModal);
+  $('choiceCloseBtn').addEventListener('click', closeChoiceModal);
+  $('choiceFormBtn').addEventListener('click', handleChoiceOpenForm);
+  $('choiceRequestBtn').addEventListener('click', handleChoiceRequest);
+  $('choiceBackBtn').addEventListener('click', handleChoiceBack);
+  $('choiceCopyBtn').addEventListener('click', handleChoiceCopy);
+  $('choiceOpenFormBtn').addEventListener('click', handleChoiceOpenForm);
 
   document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
     backdrop.addEventListener('mousedown', (event) => {
@@ -2203,11 +2371,13 @@ function init() {
       else if (backdrop.id === 'editorModal') closeEditorModal();
       else if (backdrop.id === 'deleteModal') closeDeleteModal();
       else if (backdrop.id === 'voiceKeyModal') closeVoiceKeyModal();
+      else if (backdrop.id === 'choiceModal') closeChoiceModal();
     });
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (!$('deleteModal').classList.contains('hidden')) closeDeleteModal();
+    else if (!$('choiceModal').classList.contains('hidden')) closeChoiceModal();
     else if (!$('voiceKeyModal').classList.contains('hidden')) closeVoiceKeyModal();
     else if (!$('passcodeModal').classList.contains('hidden')) closePasscodeModal();
     else if (!$('editorModal').classList.contains('hidden')) closeEditorModal();

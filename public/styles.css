@@ -1462,3 +1462,91 @@ body.dark .btn-voice { color: #0b1120; }
   color: var(--primary);
   text-decoration: underline;
 }
+
+/* ---------------- Plain text preview ---------------- */
+.preview-box.plain-preview {
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+/* ---------------- Choice modal ---------------- */
+.modal-md { max-width: 720px; }
+
+.choice-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.choice-card {
+  appearance: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+
+.choice-card:hover,
+.choice-card:focus-visible {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  outline: none;
+}
+
+.choice-card:active { transform: translateY(1px); }
+
+.choice-icon {
+  font-size: 22px;
+  line-height: 1.2;
+  flex: 0 0 auto;
+}
+
+.choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.choice-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.choice-desc {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.client-message-box {
+  margin: 0 0 4px;
+  padding: 14px 16px;
+  max-height: 48vh;
+  overflow: auto;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}

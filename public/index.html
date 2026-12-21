@@ -245,6 +245,43 @@
     </div>
   </div>
 
+  <!-- Choice modal: form vs request client details -->
+  <div id="choiceModal" class="modal-backdrop hidden">
+    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="choiceTitle">
+      <div class="modal-head">
+        <div>
+          <h3 id="choiceTitle">Kya karna hai?</h3>
+          <p id="choiceSubtitle" class="muted small"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="choiceCloseBtn" aria-label="Band karo">✕</button>
+      </div>
+      <div id="choiceOptions" class="choice-options">
+        <button type="button" class="choice-card" id="choiceFormBtn">
+          <span class="choice-icon" aria-hidden="true">📝</span>
+          <span class="choice-text">
+            <span class="choice-title">Script banao (form bharo)</span>
+            <span class="choice-desc">Template ka form kholo, details bharo aur script ready karo.</span>
+          </span>
+        </button>
+        <button type="button" class="choice-card" id="choiceRequestBtn">
+          <span class="choice-icon" aria-hidden="true">📋</span>
+          <span class="choice-text">
+            <span class="choice-title">New client se details maango</span>
+            <span class="choice-desc">Client ko bhejne ke liye ready Hinglish message copy karo.</span>
+          </span>
+        </button>
+      </div>
+      <div id="choiceRequestView" class="hidden">
+        <button type="button" class="btn btn-ghost btn-sm back-btn" id="choiceBackBtn">← Wapas</button>
+        <pre id="choiceMessageBox" class="client-message-box" aria-live="polite"></pre>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="choiceCopyBtn">📋 Copy message</button>
+          <button type="button" class="btn btn-primary" id="choiceOpenFormBtn">Details mil gaye — form kholo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="/app.js"></script>
 
 </body>
