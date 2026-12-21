@@ -113,6 +113,58 @@ function initTheme() {
   });
 }
 
+/* ---------------- Input placeholder examples ---------------- */
+// Fictional, generic examples only — never real client/school data.
+const PLACEHOLDER_EXAMPLES = {
+  'SCHOOL NAME': 'ABC Public School',
+  'CITY': 'Bhopal',
+  'CITY, STATE': 'Bhopal, Madhya Pradesh',
+  'AGENT NAME': 'Puja',
+  'PRINCIPAL NAME': 'S. K. Sharma ji',
+  'SCHOOL TIMINGS': '8:00–3:00',
+  'SCHOOL TIMINGS SPOKEN': '8:00 se 3:00',
+  'SCHOOL TIMINGS — spoken': '8:00 se 3:00',
+  'SCHOOL ADDRESS': '12, MG Road, Bhopal',
+  'SCHOOL PHONE': '9000000001',
+  'ADMISSION PHONE 1': '9000000001',
+  'ADMISSION PHONE 2': '9000000002',
+  'BOARD': 'CBSE',
+  'EST. YEAR': '2005',
+  'ADMISSION RANGE': 'Nursery se Class 10 tak',
+  'ADMISSION RANGE — spoken': 'Nursery se Class das tak',
+  'ADMISSION CLASSES': 'Nursery se Class 10 tak',
+  'MEDIUM': 'English',
+  'FACILITIES LIST': 'Smart Classrooms, Science Lab, Computer Lab, Library',
+  'ACTIVITIES LIST': 'Sports, Music, Dance, Art & Craft',
+  'BOARDING OPTIONS': 'Day Boarding aur Week Boarding',
+  'APPROACH LINE': 'activity-based learning par focus',
+  'VISION LINE': 'Har bachche ke overall development par dhyan.',
+};
+
+function exampleForField(field) {
+  const token = String(field.token || '').trim();
+  if (PLACEHOLDER_EXAMPLES[token]) return PLACEHOLDER_EXAMPLES[token];
+
+  const upper = token.toUpperCase();
+  for (const [key, value] of Object.entries(PLACEHOLDER_EXAMPLES)) {
+    if (key.toUpperCase() === upper) return value;
+  }
+
+  // "[SCHOOL TIMINGS — spoken]" style variants -> look up "[SCHOOL TIMINGS SPOKEN]" / base token.
+  if (/spoken/i.test(token)) {
+    const base = token
+      .replace(/\s*[—–-]\s*spoken\s*$/i, '')
+      .replace(/\bspoken\s*$/i, '')
+      .trim()
+      .toUpperCase();
+    if (base && PLACEHOLDER_EXAMPLES[`${base} SPOKEN`]) return PLACEHOLDER_EXAMPLES[`${base} SPOKEN`];
+    if (base && PLACEHOLDER_EXAMPLES[base]) return PLACEHOLDER_EXAMPLES[base];
+  }
+
+  // Any other/extra field: generic fictional hint only.
+  return 'Example value';
+}
+
 /* ---------------- Shared field rendering ---------------- */
 
 function tokenId(token) {
@@ -128,13 +180,14 @@ function fieldHtml(field, prefix) {
   const value = state.values[field.token] || '';
   const long = isLongField(field.token);
   const hint = field.hint ? `Example: ${field.hint}` : '';
+  const placeholder = exampleForField(field);
   const usedBadge = field.usedIn && field.usedIn.length
     ? `<span class="used-in">${field.usedIn.length} template${field.usedIn.length > 1 ? 's' : ''} me use hota hai</span>`
     : '';
   const reqAttr = field.required ? 'true' : 'false';
   const input = long
-    ? `<textarea id="${id}" data-token="${esc(field.token)}" data-required="${reqAttr}" rows="2" placeholder="${esc(hint || 'Yahan likho…')}">${esc(value)}</textarea>`
-    : `<input id="${id}" type="text" data-token="${esc(field.token)}" data-required="${reqAttr}" value="${esc(value)}" placeholder="${esc(hint || 'Yahan likho…')}" />`;
+    ? `<textarea id="${id}" data-token="${esc(field.token)}" data-required="${reqAttr}" rows="2" placeholder="${esc(placeholder)}">${esc(value)}</textarea>`
+    : `<input id="${id}" type="text" data-token="${esc(field.token)}" data-required="${reqAttr}" value="${esc(value)}" placeholder="${esc(placeholder)}" />`;
 
   return `
     <div class="field ${long ? 'full' : ''}" data-field-wrap="${esc(field.token)}">
