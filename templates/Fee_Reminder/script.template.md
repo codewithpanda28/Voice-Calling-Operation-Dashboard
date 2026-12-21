@@ -457,6 +457,6 @@ Line: "Main aapki baat office tak pahuncha deti hoon — wo call karke bata deng
 ## 11. ASR MAP
 | Asli | Parent bolega | Samajhna |
 |---|---|---|
-| [SCHOOL NAME] | "saint charles", "sent charles" | [SCHOOL NAME] |
+| [SCHOOL NAME] | school ka naam jaise bhi bole | [SCHOOL NAME] |
 | [AGENT NAME] | [agent name variants] | [AGENT NAME] |
 | fees | "fis", "phees" | fees |
