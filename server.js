@@ -700,6 +700,45 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`School Templates page chal raha hai: http://localhost:${PORT}`);
-});
+const MAX_PORT_RETRIES = 10;
+let currentPort = PORT;
+let portRetries = 0;
+let firstBusyPort = null;
+
+function startServer(port) {
+  currentPort = port;
+  let settled = false;
+  const onError = (err) => {
+    if (settled) return;
+    settled = true;
+    server.removeListener('listening', onListening);
+    if (err && err.code === 'EADDRINUSE' && portRetries < MAX_PORT_RETRIES && port < 65535) {
+      if (firstBusyPort === null) firstBusyPort = port;
+      portRetries += 1;
+      const nextPort = port + 1;
+      setImmediate(() => startServer(nextPort));
+      return;
+    }
+    if (err && err.code === 'EADDRINUSE') {
+      console.error(`Port ${PORT} se ${port} tak sab busy hain — server start nahi ho paya`);
+    } else {
+      console.error(`[server start error] ${err && err.message ? err.message : err}`);
+    }
+    process.exit(1);
+  };
+  const onListening = () => {
+    if (settled) return;
+    settled = true;
+    server.removeListener('error', onError);
+    if (firstBusyPort !== null) {
+      console.warn(`Port ${firstBusyPort} busy tha — http://localhost:${currentPort} par chal raha hai`);
+    }
+    console.log(`School Templates page chal raha hai: http://localhost:${currentPort}`);
+    server.on('error', (err) => console.error('[server error]', err));
+  };
+  server.once('error', onError);
+  server.once('listening', onListening);
+  server.listen(port, HOST);
+}
+
+startServer(PORT);

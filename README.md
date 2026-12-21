@@ -59,10 +59,16 @@ Zero dependencies (pure Node.js) — koi external DB/API key nahi chahiye. Sab k
 ```bash
 cd Voice-Calling-Operation-Dashboard
 npm install
-npm run dev          # ya: npm start
+npm run dev          # local dev — http://localhost:4000
+# ya production/live jaisa: npm start
 ```
 
-- **URL:** [http://localhost:3000](http://localhost:3000) (port badalna ho to `PORT=4000 npm run dev`)
+- **Live service:** `vc-dashboard.service` port **3000** par chalti hai. Local dev ke liye
+  `npm run dev` use karo → [http://localhost:4000](http://localhost:4000) (live service se clash nahi).
+  Port badalna ho to `PORT=4100 npm run dev`. Agar 3000 hi use karna ho to pehle service band karo:
+  `systemctl --user stop vc-dashboard.service`.
+- **Port auto-fallback:** agar `PORT` busy hai to `server.js` automatically next free port
+  (`port+1` … up to +10) try karta hai aur log me actual URL print karta hai.
 - **Templates tab:** koi bhi card click karo → form fields `client_data.template.md` + content ke
   extra placeholders se auto-banate hain → required fields bharo → **"Script Ready karo"**.
 - **Sabhi Scripts ek saath tab:** sabhi templates ke unique placeholders ka ek hi form (ek baar
