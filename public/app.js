@@ -54,6 +54,163 @@ function esc(value) {
     .replace(/'/g, '&#39;');
 }
 
+function renderMarkdown(source) {
+  const text = String(source == null ? '' : source)
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n');
+  const lines = text.split('\n');
+  const out = [];
+
+  const inline = (raw) => {
+    let str = esc(raw);
+    const codes = [];
+    str = str.replace(/`([^`]+)`/g, (m, code) => {
+      codes.push(`<code>${code}</code>`);
+      return `\u0000CODE${codes.length - 1}\u0000`;
+    });
+    str = str.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    str = str.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+    str = str.replace(
+      /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+      (m, label, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`
+    );
+    str = str.replace(/\u0000CODE(\d+)\u0000/g, (m, idx) => codes[Number(idx)] || '');
+    return str;
+  };
+
+  const splitRow = (row) =>
+    row
+      .trim()
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((cell) => cell.trim());
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    if (/^\s*```/.test(line)) {
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      out.push(`<pre class="md-code"><code>${esc(codeLines.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    const heading = line.match(/^\s*(#{1,6})\s+(.*)$/);
+    if (heading) {
+      const level = heading[1].length;
+      out.push(`<h${level}>${inline(heading[2].trim())}</h${level}>`);
+      i++;
+      continue;
+    }
+
+    if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+      out.push('<hr>');
+      i++;
+      continue;
+    }
+
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|?\s*:?-{2,}/.test(lines[i + 1]) &&
+      lines[i + 1].includes('|')
+    ) {
+      const header = splitRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        rows.push(splitRow(lines[i]));
+        i++;
+      }
+      out.push(
+        `<div class="md-table-wrap"><table><thead><tr>${header
+          .map((cell) => `<th>${inline(cell)}</th>`)
+          .join('')}</tr></thead><tbody>${rows
+          .map(
+            (row) =>
+              `<tr>${header
+                .map((_, idx) => `<td>${inline(row[idx] || '')}</td>`)
+                .join('')}</tr>`
+          )
+          .join('')}</tbody></table></div>`
+      );
+      continue;
+    }
+
+    if (/^\s*>/.test(line)) {
+      const quoteLines = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
+        i++;
+      }
+      out.push(
+        `<blockquote>${quoteLines
+          .map((q) => (q.trim() ? `<div>${inline(q)}</div>` : '<div class="md-empty"></div>'))
+          .join('')}</blockquote>`
+      );
+      continue;
+    }
+
+    if (/^\s*[-*+]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        let item = lines[i].replace(/^\s*[-*+]\s+/, '');
+        item = item.replace(/^\[([ xX])\]\s*/, (m, mark) =>
+          mark.toLowerCase() === 'x' ? '☑ ' : '☐ '
+        );
+        items.push(`<li>${inline(item)}</li>`);
+        i++;
+      }
+      out.push(`<ul>${items.join('')}</ul>`);
+      continue;
+    }
+
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        items.push(`<li>${inline(lines[i].replace(/^\s*\d+[.)]\s+/, ''))}</li>`);
+        i++;
+      }
+      out.push(`<ol>${items.join('')}</ol>`);
+      continue;
+    }
+
+    const para = [line];
+    i++;
+    while (i < lines.length) {
+      const next = lines[i];
+      if (!next.trim()) break;
+      if (/^\s*(?:#{1,6}\s|```|>|[-*+]\s+|\d+[.)]\s+)/.test(next)) break;
+      if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(next)) break;
+      if (
+        next.includes('|') &&
+        i + 1 < lines.length &&
+        /^\s*\|?\s*:?-{2,}/.test(lines[i + 1]) &&
+        lines[i + 1].includes('|')
+      ) {
+        break;
+      }
+      para.push(next);
+      i++;
+    }
+    out.push(`<p>${para.map((l) => inline(l)).join('<br>')}</p>`);
+  }
+
+  return out.join('\n');
+}
+
 let toastTimer = null;
 function showToast(message) {
   let toast = document.querySelector('.toast');
@@ -1104,12 +1261,17 @@ function warningsHtml(warnings, emptyMessage) {
   return `<div class="alert alert-warning"><strong>⚠️ Dhyaan do — kuch placeholders bache hain:</strong><ul>${items}</ul></div>`;
 }
 
+function fileTabLabel(name) {
+  if (name === 'analysis.md') return 'Analysis Prompt (analysis.md)';
+  return name;
+}
+
 function fileTabsHtml(files, activeIndex) {
   return files
     .map((file, idx) => {
       const badge = file.isTest ? ' <span class="pill" style="padding:1px 6px;font-size:10px">test</span>' : '';
       return `<button type="button" class="tab-btn ${idx === activeIndex ? 'active' : ''}" data-file-index="${idx}">
-        ${esc(file.name)}${badge}<span class="lines">${file.lines} lines</span>
+        ${esc(fileTabLabel(file.name))}${badge}<span class="lines">${file.lines} lines</span>
       </button>`;
     })
     .join('');
@@ -1155,12 +1317,12 @@ function renderSingleResultArea() {
   const previewHtml = intro
     ? introBoxesHtml(file)
     : `<div class="preview-toolbar">
-        <span class="preview-filename">${esc(file.name)} · ${file.lines} lines</span>
+        <span class="preview-filename">${esc(fileTabLabel(file.name))} · ${file.lines} lines</span>
         <div class="preview-actions">
           <button type="button" class="btn btn-sm" id="singleCopyBtn">📋 Copy karo</button>
         </div>
       </div>
-      <pre class="preview-box" id="singlePreview"></pre>`;
+      <div class="preview-box markdown-body" id="singlePreview"></div>`;
 
   container.classList.remove('hidden');
   container.innerHTML = `
@@ -1191,7 +1353,7 @@ function renderSingleResultArea() {
     </div>`;
 
   if (!intro) {
-    $('singlePreview').textContent = file.content;
+    $('singlePreview').innerHTML = renderMarkdown(file.content);
     $('singleCopyBtn').addEventListener('click', () => copyText(file.content));
   } else {
     container.querySelectorAll('[data-copy-intro]').forEach((btn) => {
@@ -1249,12 +1411,12 @@ function renderAllResult() {
               intro
                 ? introBoxesHtml(file, idx)
                 : `<div class="preview-toolbar">
-                    <span class="preview-filename">${esc(tpl.templateName)}/${esc(file.name)} · ${file.lines} lines</span>
+                    <span class="preview-filename">${esc(tpl.templateName)}/${esc(fileTabLabel(file.name))} · ${file.lines} lines</span>
                     <div class="preview-actions">
                       <button type="button" class="btn btn-sm" data-copy-normal="${idx}">📋 Copy karo</button>
                     </div>
                   </div>
-                  <pre class="preview-box" data-preview="${idx}"></pre>`
+                  <div class="preview-box markdown-body" data-preview="${idx}"></div>`
             }
           </div>`
         : '';
@@ -1303,10 +1465,10 @@ function renderAllResult() {
     </div>`;
 
   // Populate normal previews
-  container.querySelectorAll('pre[data-preview]').forEach((pre) => {
+  container.querySelectorAll('[data-preview]').forEach((pre) => {
     const idx = Number(pre.dataset.preview);
     const tpl = result.templates[idx];
-    if (tpl) pre.textContent = getActiveAllFile(tpl).content;
+    if (tpl) pre.innerHTML = renderMarkdown(getActiveAllFile(tpl).content);
   });
 
   // Toggle card expand/collapse
@@ -1738,12 +1900,12 @@ function renderSavedDetail() {
     const previewHtml = intro
       ? introBoxesHtml(file)
       : `<div class="preview-toolbar">
-          <span class="preview-filename">${esc(file.name)} · ${file.lines} lines</span>
+          <span class="preview-filename">${esc(fileTabLabel(file.name))} · ${file.lines} lines</span>
           <div class="preview-actions">
             <button type="button" class="btn btn-sm" id="savedFileCopyBtn">📋 Copy karo</button>
           </div>
         </div>
-        <pre class="preview-box" id="savedPreview"></pre>`;
+        <div class="preview-box markdown-body" id="savedPreview"></div>`;
 
     container.innerHTML = `
       <div class="result-panel">
@@ -1759,7 +1921,7 @@ function renderSavedDetail() {
       </div>`;
 
     if (!intro) {
-      $('savedPreview').textContent = file.content;
+      $('savedPreview').innerHTML = renderMarkdown(file.content);
       $('savedFileCopyBtn').addEventListener('click', () => copyText(file.content));
     } else {
       container.querySelectorAll('[data-copy-intro]').forEach((btn) => {
@@ -1798,12 +1960,12 @@ function renderSavedDetail() {
               intro
                 ? introBoxesHtml(file, idx)
                 : `<div class="preview-toolbar">
-                    <span class="preview-filename">${esc(tpl.templateName)}/${esc(file.name)} · ${file.lines} lines</span>
+                    <span class="preview-filename">${esc(tpl.templateName)}/${esc(fileTabLabel(file.name))} · ${file.lines} lines</span>
                     <div class="preview-actions">
                       <button type="button" class="btn btn-sm" data-saved-copy-normal="${idx}">📋 Copy karo</button>
                     </div>
                   </div>
-                  <pre class="preview-box" data-saved-preview="${idx}"></pre>`
+                  <div class="preview-box markdown-body" data-saved-preview="${idx}"></div>`
             }
           </div>`
         : '';
@@ -1832,10 +1994,10 @@ function renderSavedDetail() {
       <div class="all-cards">${cardsHtml}</div>
     </div>`;
 
-  container.querySelectorAll('pre[data-saved-preview]').forEach((pre) => {
+  container.querySelectorAll('[data-saved-preview]').forEach((pre) => {
     const idx = Number(pre.dataset.savedPreview);
     const tpl = templates[idx];
-    if (tpl) pre.textContent = getSavedAllFile(tpl).content;
+    if (tpl) pre.innerHTML = renderMarkdown(getSavedAllFile(tpl).content);
   });
 
   container.querySelectorAll('[data-saved-toggle-card]').forEach((btn) => {

@@ -67,11 +67,10 @@ npm run dev          # ya: npm start
   extra placeholders se auto-banate hain → required fields bharo → **"Script Ready karo"**.
 - **Sabhi Scripts ek saath tab:** sabhi templates ke unique placeholders ka ek hi form (ek baar
   bharo) → **"Sabhi Scripts banao"** → sabhi templates ki `script.md`, `intro.md`,
-  `knowledge_base.md`, `analysis.md` + `script_test.md` / `intro_test.md` ready.
+  `knowledge_base.md`, `analysis.md` ready.
 - Har file ka preview, line count, copy, `.md` download aur **ZIP download** (folder = school name
   ka slug). `[CONFIRM]` / `[CONFIRM 1]` / `[CONFIRM 11]` markers form me nahi aate aur output me
-  waise hi rehte hain. Single-curly variables (`{customerName}` etc.) base files me untouched,
-  test copies me sample values se bhare hote hain.
+  waise hi rehte hain. Single-curly variables (`{customerName}` etc.) generated files me untouched rehte hain.
 
 Files: `server.js` (HTTP server + API), `lib/templates.js` (scan/parse/generate),
 `lib/zip.js` (dependency-free ZIP writer), `public/` (`index.html`, `styles.css`, `app.js`).
@@ -110,9 +109,10 @@ button hai — hover par tooltip explanation dikhta hai. Click karne par **API K
 (`sca_...`); key ThinkAIQ dashboard → API & Docs se banti hai.
 
 - Backend key verify karta hai (`GET /balance`), ThinkAIQ V1 API se script banata hai
-  (`POST /scripts`), intro `PUT /scripts/:id` se set karta hai, aur baki fields
-  (`firstTurnMessage`, `customAnalysisPrompt`, `useCustomAnalysis`, `knowledgeBook`,
-  `frontendDisplayScript`) `CALLING_DATABASE_URL` wali DB me update karta hai.
+  (`POST /scripts`), intro `PUT /scripts/:id` se set karta hai, aur `CALLING_DATABASE_URL`
+  wali DB me `knowledge_books` row insert karke `call_scripts.knowledgeBook = {id}` +
+  `firstTurnMessage`, `customAnalysisPrompt`, `useCustomAnalysis=true`, `frontendDisplayScript`
+  update karta hai. Text content normalize hota hai (CRLF/whitespace cleanup).
 - Env: `VOICE_CALLING_API_BASE` (default `https://api.aicalling.shop/api/v1`),
   `CALLING_DATABASE_URL`, optional `CALLING_APP_URL`, `CALLING_USER_ID`, `CALLING_SHOP` —
   `.env.example` dekho; credentials `.env` me local rakho, commit mat karo.
