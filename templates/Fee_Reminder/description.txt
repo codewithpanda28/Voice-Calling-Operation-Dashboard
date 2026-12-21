@@ -1,4 +1,3 @@
-Parents ko school fees ki polite reminder call.
-Agent fee due ki yaad dilati hai, parent se payment ka time poochhti hai aur note karti hai.
-Fee amount {DueAmount} variable se aata hai; discount / late fee / online link par [CONFIRM] safe line.
-2–3 minute ki Hinglish call — school staff jaisa apnapan, koi dabaav nahi.
+School fees ki polite reminder call.
+Fee due yaad dilati hai, payment time poochhti hai.
+Discount / late fee par school office ka jawab.

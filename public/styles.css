@@ -186,7 +186,7 @@ body {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
   gap: 16px;
 }
 
@@ -195,9 +195,9 @@ body {
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-start;
-  gap: 10px;
-  min-height: 170px;
-  padding: 22px;
+  gap: 8px;
+  min-height: 0;
+  padding: 20px 22px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -233,9 +233,14 @@ body {
 
 .card-desc {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--text-muted);
+  white-space: pre-line;
+}
+
+.card-desc-line {
+  display: block;
   white-space: pre-line;
 }
 
@@ -827,7 +832,7 @@ body.dark .chip-btn.active { color: #0b1120; }
 
 @media (max-width: 640px) {
   .template-card { min-height: 0; padding: 18px; }
-  .card-desc { font-size: 13.5px; }
+  .card-desc { font-size: 13px; }
   .tpl-card-actions { width: 100%; }
   .tpl-card-actions .btn { flex: 1 1 auto; }
   .result-actions { width: 100%; }

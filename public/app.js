@@ -165,13 +165,20 @@ function renderGallery() {
   }
 
   grid.innerHTML = state.templates
-    .map(
-      (tpl) => `
+    .map((tpl) => {
+      const descLines = String(tpl.description || '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const descHtml = descLines.length
+        ? `<div class="card-desc">${descLines.map((line) => `<div class="card-desc-line">${esc(line)}</div>`).join('')}</div>`
+        : '';
+      return `
         <button type="button" class="template-card" data-template-id="${esc(tpl.id)}">
           <h3 class="card-title">${esc(tpl.displayName)}</h3>
-          ${tpl.description ? `<p class="card-desc">${esc(tpl.description)}</p>` : ''}
-        </button>`
-    )
+          ${descHtml}
+        </button>`;
+    })
     .join('');
 
   grid.querySelectorAll('.template-card').forEach((card) => {
