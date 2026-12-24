@@ -326,7 +326,7 @@ async function handleApi(req, res, url) {
     const slug = decodeUrlSegment(rawRouteMatch[1]);
     if (slug === null) return sendError(res, 400, 'Invalid template name');
     try {
-      const data = templatesLib.getTemplateForEdit(slug);
+      const data = await templatesLib.getTemplateForEdit(slug);
       return sendJson(res, 200, data);
     } catch (err) {
       return sendTemplateMutationError(res, err);
@@ -342,7 +342,7 @@ async function handleApi(req, res, url) {
       return sendError(res, err.statusCode || 400, err.message || 'Invalid request');
     }
     try {
-      const result = templatesLib.createTemplate({
+      const result = await templatesLib.createTemplate({
         name: body.name,
         description: body.description,
         files: body.files,
@@ -365,7 +365,7 @@ async function handleApi(req, res, url) {
       return sendError(res, err.statusCode || 400, err.message || 'Invalid request');
     }
     try {
-      const result = templatesLib.updateTemplate(slug, {
+      const result = await templatesLib.updateTemplate(slug, {
         description: body.description,
         files: body.files,
         hasDescription: Object.prototype.hasOwnProperty.call(body, 'description'),
@@ -381,7 +381,7 @@ async function handleApi(req, res, url) {
     const slug = decodeUrlSegment(templateItemMatch[1]);
     if (slug === null) return sendError(res, 400, 'Invalid template name');
     try {
-      const result = templatesLib.deleteTemplate(slug);
+      const result = await templatesLib.deleteTemplate(slug);
       return sendJson(res, 200, { ok: true, deleted: result.slug });
     } catch (err) {
       return sendTemplateMutationError(res, err);
@@ -427,7 +427,7 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && pathname === '/api/saved-scripts') {
     const q = url.searchParams.get('q') || '';
     try {
-      return sendJson(res, 200, { scripts: savedLib.listSavedScripts(q) });
+      return sendJson(res, 200, { scripts: await savedLib.listSavedScripts(q) });
     } catch (err) {
       return sendError(res, err.code === 'INVALID_ID' ? 400 : 500, err.message || 'Saved scripts load nahi hui');
     }
@@ -438,7 +438,7 @@ async function handleApi(req, res, url) {
     const id = decodeUrlSegment(savedZipMatch[1]);
     if (id === null) return sendError(res, 400, 'Invalid saved script id');
     try {
-      const record = savedLib.getSavedScript(id);
+      const record = await savedLib.getSavedScript(id);
       const templateFilter = url.searchParams.get('template') || '';
       const built = savedLib.buildSavedZipEntries(record, templateFilter);
       if (!built) return sendError(res, 404, 'Template record me nahi mila');
@@ -471,7 +471,7 @@ async function handleApi(req, res, url) {
     const id = decodeUrlSegment(savedItemMatch[1]);
     if (id === null) return sendError(res, 400, 'Invalid saved script id');
     try {
-      const record = savedLib.getSavedScript(id);
+      const record = await savedLib.getSavedScript(id);
       return sendJson(res, 200, { script: record });
     } catch (err) {
       if (err.code === 'INVALID_ID') return sendError(res, 400, err.message);
@@ -484,7 +484,7 @@ async function handleApi(req, res, url) {
     const id = decodeUrlSegment(savedItemMatch[1]);
     if (id === null) return sendError(res, 400, 'Invalid saved script id');
     try {
-      const result = savedLib.deleteSavedScript(id);
+      const result = await savedLib.deleteSavedScript(id);
       return sendJson(res, 200, { ok: true, deleted: result.id });
     } catch (err) {
       if (err.code === 'INVALID_ID') return sendError(res, 400, err.message);
@@ -494,9 +494,10 @@ async function handleApi(req, res, url) {
   }
 
   /* ---- Public template / generation APIs ---- */
-  if (req.method === 'GET' && pathname === '/api/templates') {
-    const templates = templatesLib.listTemplatesSummary();
-    const allMeta = templatesLib.getAllScriptsMeta(templatesLib.loadAllTemplates());
+  if (req.method === 'GET' && (pathname === '/api/templates' || pathname === '/api/bootstrap')) {
+    const allTemplates = await templatesLib.loadAllTemplates();
+    const templates = await templatesLib.listTemplatesSummary(allTemplates);
+    const allMeta = templatesLib.getAllScriptsMeta(allTemplates);
     return sendJson(res, 200, {
       templates,
       all: {
@@ -511,7 +512,7 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && pathname === '/api/all') {
-    const allTemplates = templatesLib.loadAllTemplates();
+    const allTemplates = await templatesLib.loadAllTemplates();
     const meta = templatesLib.getAllScriptsMeta(allTemplates);
     return sendJson(res, 200, {
       fields: meta.fields,
@@ -535,7 +536,7 @@ async function handleApi(req, res, url) {
       return sendError(res, 400, 'Invalid template id');
     }
     try {
-      const tpl = templatesLib.loadTemplate(id);
+      const tpl = await templatesLib.loadTemplate(id);
       return sendJson(res, 200, {
         template: {
           id: tpl.id,
@@ -576,7 +577,7 @@ async function handleApi(req, res, url) {
 
     try {
       if (isAll) {
-        const result = templatesLib.generateAll(values);
+        const result = await templatesLib.generateAll(values);
         if (pathname === '/api/zip') {
           const entries = templatesLib.collectZipEntries(result, 'all');
           const zip = buildZip(entries);
@@ -592,7 +593,7 @@ async function handleApi(req, res, url) {
         let saved = null;
         let saveError = null;
         try {
-          saved = savedLib.saveGeneratedScript({
+          saved = await savedLib.saveGeneratedScript({
             name: body.saveName !== undefined ? body.saveName : body.scriptName,
             values,
             result,
@@ -613,7 +614,7 @@ async function handleApi(req, res, url) {
       if (!templateId || typeof templateId !== 'string') {
         return sendError(res, 400, 'templateId zaroori hai');
       }
-      const result = templatesLib.generateSingle(templateId, values);
+      const result = await templatesLib.generateSingle(templateId, values);
       if (pathname === '/api/zip') {
         const entries = body.nested
           ? result.files.map((file) => ({
@@ -634,7 +635,7 @@ async function handleApi(req, res, url) {
       let saved = null;
       let saveError = null;
       try {
-        saved = savedLib.saveGeneratedScript({
+        saved = await savedLib.saveGeneratedScript({
           name: body.saveName !== undefined ? body.saveName : body.scriptName,
           values,
           result,
@@ -663,14 +664,7 @@ async function handleApi(req, res, url) {
   return sendError(res, 404, 'API route not found');
 }
 
-// Ensure the saved-scripts directory exists before serving requests.
-try {
-  savedLib.ensureSavedDir();
-} catch (err) {
-  console.error('[saved-dir init error]', err && err.message ? err.message : err);
-}
-
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   let url;
   try {
     url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -681,6 +675,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    if (url.pathname === '/.netlify/functions/api') {
+      url.pathname = '/api';
+    } else if (url.pathname.startsWith('/.netlify/functions/api/')) {
+      url.pathname = '/api' + url.pathname.slice('/.netlify/functions/api'.length);
+    }
+
     if (url.pathname.startsWith('/api/')) {
       await handleApi(req, res, url);
     } else if (req.method === 'GET' || req.method === 'HEAD') {
@@ -698,47 +698,59 @@ const server = http.createServer(async (req, res) => {
       res.end();
     }
   }
-});
-
-const MAX_PORT_RETRIES = 10;
-let currentPort = PORT;
-let portRetries = 0;
-let firstBusyPort = null;
-
-function startServer(port) {
-  currentPort = port;
-  let settled = false;
-  const onError = (err) => {
-    if (settled) return;
-    settled = true;
-    server.removeListener('listening', onListening);
-    if (err && err.code === 'EADDRINUSE' && portRetries < MAX_PORT_RETRIES && port < 65535) {
-      if (firstBusyPort === null) firstBusyPort = port;
-      portRetries += 1;
-      const nextPort = port + 1;
-      setImmediate(() => startServer(nextPort));
-      return;
-    }
-    if (err && err.code === 'EADDRINUSE') {
-      console.error(`Port ${PORT} se ${port} tak sab busy hain — server start nahi ho paya`);
-    } else {
-      console.error(`[server start error] ${err && err.message ? err.message : err}`);
-    }
-    process.exit(1);
-  };
-  const onListening = () => {
-    if (settled) return;
-    settled = true;
-    server.removeListener('error', onError);
-    if (firstBusyPort !== null) {
-      console.warn(`Port ${firstBusyPort} busy tha — http://localhost:${currentPort} par chal raha hai`);
-    }
-    console.log(`School Templates page chal raha hai: http://localhost:${currentPort}`);
-    server.on('error', (err) => console.error('[server error]', err));
-  };
-  server.once('error', onError);
-  server.once('listening', onListening);
-  server.listen(port, HOST);
 }
 
-startServer(PORT);
+function createRequestHandler() {
+  return handleRequest;
+}
+
+module.exports = {
+  createRequestHandler,
+  handleRequest,
+};
+
+if (require.main === module) {
+  const server = http.createServer(handleRequest);
+  const MAX_PORT_RETRIES = 10;
+  let currentPort = PORT;
+  let portRetries = 0;
+  let firstBusyPort = null;
+
+  const startServer = (port) => {
+    currentPort = port;
+    let settled = false;
+    const onError = (err) => {
+      if (settled) return;
+      settled = true;
+      server.removeListener('listening', onListening);
+      if (err && err.code === 'EADDRINUSE' && portRetries < MAX_PORT_RETRIES && port < 65535) {
+        if (firstBusyPort === null) firstBusyPort = port;
+        portRetries += 1;
+        const nextPort = port + 1;
+        setImmediate(() => startServer(nextPort));
+        return;
+      }
+      if (err && err.code === 'EADDRINUSE') {
+        console.error(`Port ${PORT} se ${port} tak sab busy hain — server start nahi ho paya`);
+      } else {
+        console.error(`[server start error] ${err && err.message ? err.message : err}`);
+      }
+      process.exit(1);
+    };
+    const onListening = () => {
+      if (settled) return;
+      settled = true;
+      server.removeListener('error', onError);
+      if (firstBusyPort !== null) {
+        console.warn(`Port ${firstBusyPort} busy tha — http://localhost:${currentPort} par chal raha hai`);
+      }
+      console.log(`School Templates page chal raha hai: http://localhost:${currentPort}`);
+      server.on('error', (err) => console.error('[server error]', err));
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, HOST);
+  };
+
+  startServer(PORT);
+}
