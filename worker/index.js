@@ -22,7 +22,6 @@ const SESSION_COOKIE = 'tpl_ops_session';
 const SESSION_TTL_MS = 45 * 60 * 1000;
 const MAX_LOGIN_FAILURES = 5;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
-const operatorSessions = new Map();
 const loginAttempts = new Map();
 
 function jsonResponse(status, payload, extraHeaders) {
@@ -65,35 +64,41 @@ function parseCookies(request) {
   return out;
 }
 
-function pruneSessions() {
-  const now = Date.now();
-  for (const [token, expiresAt] of operatorSessions.entries()) {
-    if (expiresAt <= now) operatorSessions.delete(token);
-  }
+function signSessionPayload(env, payload) {
+  const key = String((env && env.TEMPLATE_PASSCODE) || '');
+  return crypto.createHmac('sha256', key).update(payload).digest('hex');
 }
 
-function createOperatorSession() {
-  pruneSessions();
-  const token = crypto.randomBytes(32).toString('hex');
+function createOperatorSession(env) {
   const expiresAt = Date.now() + SESSION_TTL_MS;
-  operatorSessions.set(token, expiresAt);
-  return { token, expiresAt };
+  const payload = String(expiresAt);
+  const sig = signSessionPayload(env, `tpl-ops:${payload}`);
+  return { token: `${payload}.${sig}`, expiresAt };
 }
 
-function getUnlockedSession(request) {
+function getUnlockedSession(request, env) {
   const token = parseCookies(request)[SESSION_COOKIE];
   if (!token) return null;
-  const expiresAt = operatorSessions.get(token);
-  if (!expiresAt) return null;
-  if (expiresAt <= Date.now()) {
-    operatorSessions.delete(token);
+  const idx = token.lastIndexOf('.');
+  if (idx <= 0) return null;
+  const payload = token.slice(0, idx);
+  const sig = token.slice(idx + 1);
+  const expiresAt = Number(payload);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
+  const expected = signSessionPayload(env, `tpl-ops:${payload}`);
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return null;
+  try {
+    if (!crypto.timingSafeEqual(a, b)) return null;
+  } catch {
     return null;
   }
   return { token, expiresAt };
 }
 
-function requireOperator(request) {
-  const session = getUnlockedSession(request);
+function requireOperator(request, env) {
+  const session = getUnlockedSession(request, env);
   if (!session) return null;
   return session;
 }
@@ -257,7 +262,7 @@ async function handleApi(request, env, url) {
         return sendError(403, 'Galat passcode', { locked: false, attemptsRemaining: remaining });
       }
       loginAttempts.delete(ip);
-      const session = createOperatorSession();
+      const session = createOperatorSession(env);
       return sendJson(
         200,
         {
@@ -272,7 +277,7 @@ async function handleApi(request, env, url) {
     const lockRouteMatch = pathname.match(/^\/api\/templates\/([^/]+)\/lock$/);
     if (method === 'POST' && (pathname === '/api/templates/logout' || lockRouteMatch)) {
       const token = parseCookies(request)[SESSION_COOKIE];
-      if (token) operatorSessions.delete(token);
+      if (token) 
       return sendJson(
         200,
         { ok: true, unlocked: false },
@@ -281,12 +286,12 @@ async function handleApi(request, env, url) {
     }
 
     if (method === 'GET' && pathname === '/api/templates/session') {
-      return sendJson(200, { unlocked: Boolean(getUnlockedSession(request)) });
+      return sendJson(200, { unlocked: Boolean(getUnlockedSession(request, env)) });
     }
 
     const rawRouteMatch = pathname.match(/^\/api\/templates\/([^/]+)\/raw$/);
     if (method === 'GET' && rawRouteMatch) {
-      if (!requireOperator(request)) return sendError(401, 'Pehle passcode se unlock karo');
+      if (!requireOperator(request, env)) return sendError(401, 'Pehle passcode se unlock karo');
       const slug = decodeUrlSegment(rawRouteMatch[1]);
       if (slug === null) return sendError(400, 'Invalid template name');
       try {
@@ -298,7 +303,7 @@ async function handleApi(request, env, url) {
     }
 
     if (method === 'POST' && pathname === '/api/templates') {
-      if (!requireOperator(request)) return sendError(401, 'Pehle passcode se unlock karo');
+      if (!requireOperator(request, env)) return sendError(401, 'Pehle passcode se unlock karo');
       let body;
       try {
         body = await readJsonBody(request, 8 * 1024 * 1024);
@@ -318,7 +323,7 @@ async function handleApi(request, env, url) {
 
     const templateItemMatch = pathname.match(/^\/api\/templates\/([^/]+)$/);
     if (method === 'PUT' && templateItemMatch) {
-      if (!requireOperator(request)) return sendError(401, 'Pehle passcode se unlock karo');
+      if (!requireOperator(request, env)) return sendError(401, 'Pehle passcode se unlock karo');
       const slug = decodeUrlSegment(templateItemMatch[1]);
       if (slug === null) return sendError(400, 'Invalid template name');
       let body;
@@ -344,7 +349,7 @@ async function handleApi(request, env, url) {
     }
 
     if (method === 'DELETE' && templateItemMatch) {
-      if (!requireOperator(request)) return sendError(401, 'Pehle passcode se unlock karo');
+      if (!requireOperator(request, env)) return sendError(401, 'Pehle passcode se unlock karo');
       const slug = decodeUrlSegment(templateItemMatch[1]);
       if (slug === null) return sendError(400, 'Invalid template name');
       try {
