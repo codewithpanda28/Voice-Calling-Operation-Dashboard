@@ -1,0 +1,18 @@
+name = "vc-dashboard"
+main = "worker/index.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "4f786dca5187432cb77a71021f8e4596"
+
+[vars]
+# Secrets should be set with `wrangler secret put` (do not commit values):
+# TEMPLATE_PASSCODE, CALLING_DATABASE_URL (local fallback only), CALLING_USER_ID,
+# CALLING_SHOP, CALLING_APP_URL, VOICE_CALLING_API_BASE

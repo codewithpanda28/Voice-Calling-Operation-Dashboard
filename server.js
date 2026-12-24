@@ -389,6 +389,34 @@ async function handleApi(req, res, url) {
   }
 
   /* ---- Voice Calling integration: API key -> ThinkAIQ V1 API -> DB remaining fields ---- */
+  if (pathname === '/api/voice-calling/balance' && (req.method === 'POST' || req.method === 'GET')) {
+    let apiKey = String(url.searchParams.get('apiKey') || req.headers['x-api-key'] || '').trim();
+    if (req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 4096);
+        if (typeof body.apiKey === 'string' && body.apiKey.trim()) apiKey = body.apiKey.trim();
+      } catch (err) {
+        return sendError(res, err.statusCode || 400, err.message || 'Invalid request');
+      }
+    }
+    try {
+      const balance = await voiceCallingLib.getVoiceCallingBalance(apiKey);
+      return sendJson(res, 200, {
+        ...(balance && typeof balance === 'object' ? balance : { balance }),
+        ok: true,
+      });
+    } catch (err) {
+      if (err && err.code === 'VALIDATION') {
+        return sendError(res, 400, err.message || 'API key zaroori hai');
+      }
+      if (err && err.code === 'INVALID_API_KEY') {
+        return sendError(res, 401, 'API key galat hai');
+      }
+      console.error('[voice-calling balance error]', voiceCallingLib.sanitizeError(err));
+      return sendError(res, 502, 'Voice Calling API se connect nahi hua');
+    }
+  }
+
   if (req.method === 'POST' && pathname === '/api/voice-calling/add') {
     let body;
     try {
@@ -675,12 +703,6 @@ async function handleRequest(req, res) {
   }
 
   try {
-    if (url.pathname === '/.netlify/functions/api') {
-      url.pathname = '/api';
-    } else if (url.pathname.startsWith('/.netlify/functions/api/')) {
-      url.pathname = '/api' + url.pathname.slice('/.netlify/functions/api'.length);
-    }
-
     if (url.pathname.startsWith('/api/')) {
       await handleApi(req, res, url);
     } else if (req.method === 'GET' || req.method === 'HEAD') {
