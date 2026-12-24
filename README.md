@@ -1,5 +1,8 @@
 # Voice-Calling-Operation-Dashboard
 
+> Live (Cloudflare Workers, free, PC off also works): **https://vc-dashboard.codewithpanda28.workers.dev**
+
+
 Self-serve operations dashboard for AI voice-calling scripts.
 
 Client apne script ko khud manage kare — issue batao (text/voice note), call transcript ya

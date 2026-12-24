@@ -276,8 +276,6 @@ async function handleApi(request, env, url) {
 
     const lockRouteMatch = pathname.match(/^\/api\/templates\/([^/]+)\/lock$/);
     if (method === 'POST' && (pathname === '/api/templates/logout' || lockRouteMatch)) {
-      const token = parseCookies(request)[SESSION_COOKIE];
-      if (token) 
       return sendJson(
         200,
         { ok: true, unlocked: false },

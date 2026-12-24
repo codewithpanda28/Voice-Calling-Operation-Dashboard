@@ -1,6 +1,12 @@
 # Cloudflare Workers deploy (vc-dashboard)
 
+Live URL: **https://vc-dashboard.codewithpanda28.workers.dev**
+
 Target: `https://vc-dashboard.codewithpanda28.workers.dev`
+
+- Runs fully on Cloudflare Workers Free (PC off still works, always-on HTTPS, permanent URL).
+- Hyperdrive config `vc-dashboard-db` (id `4f786dca5187432cb77a71021f8e4596`) has query caching **disabled** (`--caching-disabled`) so template/saved-script writes are immediately visible on next read (important for `dashboard_template_overrides`).
+- Storage tables in Railway Postgres: `dashboard_saved_scripts` (13 migrated records), `dashboard_template_overrides`. Built-in templates are bundled at deploy via `npm run build:worker`.
 
 ## Prerequisites
 
